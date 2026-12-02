@@ -1,0 +1,7 @@
+node_modules/
+dist/
+*.tsbuildinfo
+LEAD_TASK.md
+LEAD_REPORT.md
+astra62_lead*
+run_astra62_lead.py

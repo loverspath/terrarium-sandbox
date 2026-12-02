@@ -1,0 +1,834 @@
+/* Vivarium — Botanical Field-Station Instrument Dashboard */
+
+:root {
+  --viv-bg: #f3efe6;
+  --viv-surface: #f9f7f2;
+  --viv-surface-alt: #eef2ea;
+  --viv-surface-hover: #e5ece0;
+  --viv-stage-bg: #e9ede4;
+
+  --viv-ink: #182920;
+  --viv-ink-soft: #43574b;
+  --viv-ink-muted: #6e7f74;
+
+  --viv-border: #d3d9cc;
+  --viv-border-strong: #b7c2b0;
+
+  --viv-accent: #2a553c;
+  --viv-accent-deep: #1e3f2c;
+  --viv-accent-tint: #dde8dc;
+
+  --viv-humidity: #35767c;
+  --viv-o2: #36784e;
+  --viv-co2: #b26e37;
+  --viv-light: #be8e2f;
+
+  --viv-serif: 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, 'Times New Roman', serif;
+  --viv-sans: 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif;
+  --viv-mono: 'Cascadia Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+
+  --viv-radius-sm: 4px;
+  --viv-radius-md: 7px;
+  --viv-shadow-float: 0 4px 14px rgba(24, 41, 32, 0.09), 0 1px 2px rgba(24, 41, 32, 0.06);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background: var(--viv-bg);
+  color: var(--viv-ink);
+  font-family: var(--viv-sans);
+  font-size: 13px;
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+}
+
+.viv-app {
+  display: grid;
+  grid-template-rows: 52px minmax(0, 1fr);
+  width: 100%;
+  height: 100vh;
+  min-height: 600px;
+  background: var(--viv-bg);
+  color: var(--viv-ink);
+  overflow: hidden;
+}
+
+/* Header */
+
+.viv-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 0 20px;
+  background: var(--viv-surface);
+  border-bottom: 1px solid var(--viv-border);
+  user-select: none;
+}
+
+.viv-brand {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+
+.viv-brand-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--viv-surface-alt);
+  border: 1px solid var(--viv-border-strong);
+  color: var(--viv-accent);
+  flex-shrink: 0;
+}
+
+.viv-brand-mark svg {
+  width: 18px;
+  height: 18px;
+}
+
+.viv-brand-text {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+
+.viv-wordmark {
+  margin: 0;
+  font-family: var(--viv-serif);
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: 0.015em;
+  color: var(--viv-ink);
+  line-height: 1;
+}
+
+.viv-descriptor {
+  font-size: 11.5px;
+  color: var(--viv-ink-muted);
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding-left: 10px;
+  border-left: 1px solid var(--viv-border);
+}
+
+.viv-header-status {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.viv-live-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11.5px;
+  color: var(--viv-ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.viv-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--viv-o2);
+  box-shadow: 0 0 0 2px rgba(54, 120, 78, 0.18);
+  transition: background-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.viv-live-indicator[data-state='paused'] .viv-live-dot {
+  background: var(--viv-ink-muted);
+  box-shadow: none;
+}
+
+.viv-live-indicator[data-state='running'] .viv-live-dot {
+  animation: viv-pulse 2.4s ease-in-out infinite;
+}
+
+@keyframes viv-pulse {
+  0%, 100% {
+    opacity: 1;
+    box-shadow: 0 0 0 2px rgba(54, 120, 78, 0.22);
+  }
+  50% {
+    opacity: 0.65;
+    box-shadow: 0 0 0 4px rgba(54, 120, 78, 0.08);
+  }
+}
+
+.viv-live-label {
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-size: 10.5px;
+  color: var(--viv-ink);
+}
+
+.viv-live-ticks {
+  font-family: var(--viv-mono);
+  font-size: 11px;
+  color: var(--viv-ink-muted);
+}
+
+/* Main Workspace */
+
+.viv-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 348px;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Stage (Left Viewport Area) */
+
+.viv-stage {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 14px 18px 18px;
+  gap: 10px;
+}
+
+.viv-stage-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.viv-specimen-heading {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: 5px;
+  min-width: 0;
+}
+
+ .viv-grid-label {
+  font-size: 11px;
+  color: var(--viv-ink-muted);
+  font-family: var(--viv-mono);
+}
+.viv-preset-title {
+  margin: 0;
+  font: 500 clamp(23px, 2.4vw, 34px)/1.05 var(--viv-serif);
+  letter-spacing: -0.035em;
+}
+.viv-preset-selector {
+  display: grid;
+  gap: 3px;
+  align-items: start;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+  color: var(--viv-ink-soft);
+}
+.viv-preset-selector select {
+  cursor: pointer;
+  max-width: 186px;
+  border: 1px solid var(--viv-border);
+  border-radius: 5px;
+  background: var(--viv-surface);
+  padding: 6px 8px;
+  color: var(--viv-ink);
+  font: 500 12px var(--viv-sans);
+}
+.viv-viewport-frame {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  border-radius: var(--viv-radius-md);
+  border: 1px solid var(--viv-border-strong);
+  background: radial-gradient(circle at 50% 42%, #f3f5ee 0%, var(--viv-stage-bg) 100%);
+  overflow: hidden;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+
+.viv-viewport {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  overflow: hidden;
+}
+
+.viv-viewport canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Stage Overlay Controls */
+
+.viv-stage-overlay {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  pointer-events: none;
+}
+
+.viv-orbit-hint {
+  pointer-events: none;
+  padding: 5px 10px;
+  border-radius: var(--viv-radius-sm);
+  background: rgba(249, 247, 242, 0.84);
+  border: 1px solid rgba(183, 194, 176, 0.75);
+  backdrop-filter: blur(6px);
+  font-size: 11px;
+  color: var(--viv-ink-soft);
+  letter-spacing: 0.01em;
+}
+
+.viv-camera-controls {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  background: rgba(249, 247, 242, 0.92);
+  border: 1px solid var(--viv-border-strong);
+  border-radius: var(--viv-radius-md);
+  box-shadow: var(--viv-shadow-float);
+  backdrop-filter: blur(6px);
+  overflow: hidden;
+}
+
+.viv-icon-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--viv-ink-soft);
+  width: 31px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.viv-icon-btn + .viv-icon-btn {
+  border-left: 1px solid var(--viv-border);
+}
+
+.viv-icon-btn:hover {
+  background: var(--viv-surface-hover);
+  color: var(--viv-accent-deep);
+}
+
+.viv-icon-btn:active {
+  background: var(--viv-accent-tint);
+}
+
+.viv-icon-btn svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* Sidebar */
+
+.viv-sidebar {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--viv-surface);
+  border-left: 1px solid var(--viv-border);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--viv-border-strong) transparent;
+}
+
+.viv-section {
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--viv-border);
+}
+
+.viv-section:last-child {
+  border-bottom: 0;
+  flex: 1 0 auto;
+}
+
+.viv-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 9px;
+}
+
+.viv-section-title {
+  margin: 0;
+  font: 600 18px/1.2 var(--viv-serif);
+  letter-spacing: -0.025em;
+  color: var(--viv-ink-soft);
+}
+
+.viv-section-meta {
+  font-family: var(--viv-mono);
+  font-size: 10.5px;
+  color: var(--viv-ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Speed Control */
+
+.viv-speed-group {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  background: var(--viv-surface-alt);
+  border: 1px solid var(--viv-border);
+  border-radius: var(--viv-radius-md);
+  padding: 3px;
+  margin-bottom: 11px;
+}
+
+.viv-speed-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--viv-ink-soft);
+  font-family: var(--viv-sans);
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 5px 8px;
+  border-radius: 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.viv-speed-btn svg {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+}
+
+.viv-speed-btn:hover {
+  color: var(--viv-ink);
+  background: rgba(255, 255, 255, 0.6);
+}
+
+.viv-speed-btn[aria-pressed='true'] {
+  background: var(--viv-accent);
+  color: #f7f9f5;
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(24, 41, 32, 0.16);
+}
+
+/* Tool Palette */
+
+.viv-tool-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.viv-tool-btn {
+  appearance: none;
+  border: 1px solid var(--viv-border);
+  background: var(--viv-bg);
+  color: var(--viv-ink-soft);
+  border-radius: var(--viv-radius-md);
+  padding: 7px 4px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+}
+
+.viv-tool-btn svg {
+  width: 17px;
+  height: 17px;
+}
+
+.viv-tool-label {
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.viv-tool-btn:hover {
+  background: var(--viv-surface-hover);
+  border-color: var(--viv-border-strong);
+  color: var(--viv-ink);
+}
+
+.viv-tool-btn[aria-pressed='true'] {
+  background: var(--viv-accent-tint);
+  border-color: var(--viv-accent);
+  color: var(--viv-accent-deep);
+  box-shadow: inset 0 0 0 1px rgba(42, 85, 60, 0.15);
+}
+
+.viv-tool-btn[aria-pressed='true'] .viv-tool-label {
+  font-weight: 600;
+}
+
+/* Atmosphere Metrics & Sparklines */
+
+.viv-atmo-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.viv-metric-card {
+  background: var(--viv-bg);
+  border: 1px solid var(--viv-border);
+  border-radius: var(--viv-radius-md);
+  padding: 8px 9px 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.viv-metric-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.viv-metric-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--viv-ink-muted);
+}
+
+.viv-metric-value {
+  font-family: var(--viv-mono);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--viv-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.viv-sparkline {
+  width: 100%;
+  height: 26px;
+  display: block;
+  overflow: visible;
+}
+
+.viv-spark-grid {
+  stroke: var(--viv-border);
+  stroke-width: 0.75;
+  stroke-dasharray: 2 2;
+}
+
+.viv-spark-area {
+  opacity: 0.14;
+}
+
+.viv-spark-line {
+  fill: none;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.viv-metric-card[data-metric='humidity'] .viv-spark-line { stroke: var(--viv-humidity); }
+.viv-metric-card[data-metric='humidity'] .viv-spark-area,
+.viv-metric-card[data-metric='humidity'] .viv-spark-dot { fill: var(--viv-humidity); }
+
+.viv-metric-card[data-metric='o2'] .viv-spark-line { stroke: var(--viv-o2); }
+.viv-metric-card[data-metric='o2'] .viv-spark-area,
+.viv-metric-card[data-metric='o2'] .viv-spark-dot { fill: var(--viv-o2); }
+
+.viv-metric-card[data-metric='co2'] .viv-spark-line { stroke: var(--viv-co2); }
+.viv-metric-card[data-metric='co2'] .viv-spark-area,
+.viv-metric-card[data-metric='co2'] .viv-spark-dot { fill: var(--viv-co2); }
+
+.viv-metric-card[data-metric='light'] .viv-spark-line { stroke: var(--viv-light); }
+.viv-metric-card[data-metric='light'] .viv-spark-area,
+.viv-metric-card[data-metric='light'] .viv-spark-dot { fill: var(--viv-light); }
+
+/* Populations & Biomass */
+
+.viv-pop-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.viv-pop-row {
+  display: grid;
+  grid-template-columns: 98px minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 8px;
+}
+
+.viv-pop-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--viv-ink-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.viv-swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  border: 1px solid rgba(24, 41, 32, 0.22);
+  flex-shrink: 0;
+}
+
+.viv-bar-track {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--viv-surface-alt);
+  border: 1px solid rgba(183, 194, 176, 0.5);
+  overflow: hidden;
+}
+
+.viv-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  width: 0%;
+  transition: width 0.2s ease;
+}
+
+.viv-pop-count {
+  font-family: var(--viv-mono);
+  font-size: 11px;
+  text-align: right;
+  color: var(--viv-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.viv-fauna-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 9px;
+  padding-top: 9px;
+  border-top: 1px dashed var(--viv-border);
+}
+
+.viv-fauna-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 9px;
+  border-radius: var(--viv-radius-sm);
+  background: var(--viv-surface-alt);
+  border: 1px solid var(--viv-border);
+}
+
+.viv-fauna-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--viv-ink-soft);
+}
+
+.viv-fauna-label svg {
+  width: 14px;
+  height: 14px;
+  color: var(--viv-accent);
+}
+
+.viv-fauna-count {
+  font-family: var(--viv-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--viv-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Contextual Inspector */
+
+.viv-inspector-empty {
+  margin: 0;
+  padding: 10px 11px;
+  border-radius: var(--viv-radius-md);
+  background: var(--viv-bg);
+  border: 1px dashed var(--viv-border-strong);
+  font-size: 11.5px;
+  color: var(--viv-ink-muted);
+  line-height: 1.45;
+}
+
+.viv-inspector-card {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 10px 11px;
+  border-radius: var(--viv-radius-md);
+  background: var(--viv-bg);
+  border: 1px solid var(--viv-border);
+}
+
+.viv-inspector-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.viv-inspector-mat {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--viv-serif);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--viv-ink);
+}
+
+.viv-inspector-swatch {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  border: 1px solid rgba(24, 41, 32, 0.28);
+  flex-shrink: 0;
+}
+
+.viv-inspector-coords {
+  font-family: var(--viv-mono);
+  font-size: 10.5px;
+  color: var(--viv-ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.viv-inspector-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.viv-meter {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.viv-meter-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--viv-ink-soft);
+}
+
+.viv-meter-val {
+  font-family: var(--viv-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--viv-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.viv-meter-fill-moisture {
+  background: var(--viv-humidity);
+}
+
+.viv-meter-fill-nutrients {
+  background: var(--viv-co2);
+}
+
+.viv-inspector-note {
+  font-size: 11px;
+  color: var(--viv-ink-muted);
+  border-top: 1px solid var(--viv-border);
+  padding-top: 6px;
+}
+
+/* Focus accessibility */
+
+.viv-app button:focus-visible {
+  outline: 2px solid var(--viv-accent);
+  outline-offset: 1px;
+}
+
+/* Responsive adjustments */
+
+@media (max-width: 1140px) {
+  .viv-main {
+    grid-template-columns: minmax(0, 1fr) 304px;
+  }
+
+  .viv-section {
+    padding: 11px 13px;
+  }
+
+  .viv-pop-row {
+    grid-template-columns: 86px minmax(0, 1fr) 40px;
+  }
+}
+
+@media (max-width: 860px) {
+  .viv-app {
+    height: auto;
+    min-height: 100vh;
+    grid-template-rows: 52px auto;
+    overflow: visible;
+  }
+
+  .viv-descriptor {
+    display: none;
+  }
+
+  .viv-main {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(420px, 56vh) auto;
+    overflow: visible;
+  }
+
+  .viv-stage {
+    padding: 10px 12px;
+  }
+
+  .viv-sidebar {
+    border-left: 0;
+    border-top: 1px solid var(--viv-border);
+    overflow-y: visible;
+  }
+}
+
+@media (max-width: 580px) {
+  .viv-stage-bar { align-items: flex-start; }
+  .viv-preset-title { font-size: 21px; }
+  .viv-preset-selector select { max-width: 128px; }
+  .viv-orbit-hint { max-width: 63%; }
+  .viv-stage { gap: 8px; }
+}
