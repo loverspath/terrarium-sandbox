@@ -28,6 +28,9 @@ export class TerrariumCase {
   private builtSy = 0;
   private builtSz = 0;
   private geometries: THREE.BufferGeometry[] = [];
+  private lidPivot: THREE.Group | null = null;
+  private lidTopY = 0;
+  private lidOpenMix = 0;
 
   constructor() {
     this.group.name = 'TerrariumCase';
@@ -317,8 +320,24 @@ export class TerrariumCase {
     this.addGlassPanel(glassD - 0.1, panelH, halfW, panelY, 0, Math.PI * 0.5, this.glassMat);
     this.addGlassPanel(glassD - 0.1, panelH, -halfW, panelY, 0, -Math.PI * 0.5, this.glassMat);
 
-    const lid = this.addGlassPanel(glassW - 0.1, glassD - 0.1, 0, topY, 0, 0, this.glassMat);
+    const lidPivot = new THREE.Group();
+    lidPivot.name = 'TerrariumLidPivot';
+    lidPivot.position.set(0, topY, -halfD);
+    const lidGeo = new THREE.PlaneGeometry(glassW - 0.1, glassD - 0.1);
+    this.geometries.push(lidGeo);
+    const lid = new THREE.Mesh(lidGeo, this.glassMat);
+    lid.position.set(0, 0, halfD);
     lid.rotation.x = -Math.PI / 2;
+    lid.renderOrder = 10;
+    const handleGeo = new THREE.BoxGeometry(Math.min(3.4, glassW * 0.14), 0.11, 0.14);
+    this.geometries.push(handleGeo);
+    const handle = new THREE.Mesh(handleGeo, this.brassMat);
+    handle.position.set(0, 0.06, glassD - 0.24);
+    handle.castShadow = true;
+    lidPivot.add(lid, handle);
+    this.group.add(lidPivot);
+    this.lidPivot = lidPivot;
+    this.lidTopY = topY;
 
     // 4 subtle inner condensation planes modulated by humidity
     const mistInset = 0.04;
@@ -337,10 +356,17 @@ export class TerrariumCase {
     this.group.add(contactMesh);
   }
 
-  public updateAtmosphere(humidity: number, light: number): void {
-    // Subtle botanical condensation when humidity rises above ~45%
+  public updateAtmosphere(humidity: number, light: number, lidOpen = false, dt = 0.016): void {
+    const target = lidOpen ? 1 : 0;
+    this.lidOpenMix += (target - this.lidOpenMix) * Math.min(1, dt * 6.5);
+    if (this.lidPivot) {
+      this.lidPivot.rotation.x = -this.lidOpenMix * 0.34;
+      this.lidPivot.position.y = this.lidTopY + this.lidOpenMix * 0.12;
+    }
+
+    // Subtle botanical condensation when humidity rises above ~45%, clearing when vented
     const mist = Math.max(0, (humidity - 0.45) / 0.55);
-    this.condensationMat.opacity = mist * mist * 0.16;
+    this.condensationMat.opacity = mist * mist * 0.16 * (1 - this.lidOpenMix * 0.85);
 
     // Grounding shadow softens slightly in dim nocturnal light
     this.contactMat.opacity = 0.62 + 0.26 * Math.max(0, Math.min(1, light));
@@ -394,6 +420,7 @@ export class TerrariumCase {
       g.dispose();
     }
     this.geometries = [];
+    this.lidPivot = null;
   }
 
   public dispose(): void {

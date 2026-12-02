@@ -1,5 +1,5 @@
 import type { World } from '../core/world'
-import { soilTick, plantTick, fungusTick, rootTick } from './ecology'
+import { soilTick, plantTick, fungusTick, rootTick, litterTick } from './ecology'
 
 export enum Mat { Air, Stone, Gravel, Soil, Water, Stem, Leaf, Moss, Mycelium, Mushroom, OrganicMatter, Root }
 export interface MaterialDef {
@@ -32,5 +32,5 @@ add(Mat.Leaf, 'Fern frond', 0x648e42, plantTick)
 add(Mat.Moss, 'Moss', 0x80a741, plantTick)
 add(Mat.Mycelium, 'Mycelium', 0xd4be95, fungusTick)
 add(Mat.Mushroom, 'Mushroom', 0x87d7c8, fungusTick)
-add(Mat.OrganicMatter, 'Organic matter', 0x724b32)
+add(Mat.OrganicMatter, 'Organic matter', 0x724b32, litterTick)
 add(Mat.Root, 'Root', 0xaa8050, rootTick)

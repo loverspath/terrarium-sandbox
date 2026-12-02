@@ -2,6 +2,10 @@ import type { Agent } from '../agents/fauna'
 import { Mat, materials } from '../materials/registry'
 import { Atmosphere } from './atmosphere'
 
+export type EcoMode = 'wild' | 'gentle'
+export type LidState = 'closed' | 'open'
+export type LightMode = 'cycle' | 'on' | 'dark'
+
 export class World {
   readonly volume: number
   readonly layer: number
@@ -14,6 +18,9 @@ export class World {
   readonly counts = new Uint32Array(256)
   readonly agents: Agent[] = []
   readonly atmosphere = new Atmosphere()
+  ecoMode: EcoMode = 'wild'
+  lid: LidState = 'closed'
+  lightMode: LightMode = 'cycle'
   births = 0
   predations = 0
   revision = 0
@@ -21,9 +28,7 @@ export class World {
   private state: number
 
   constructor(readonly sx = 32, readonly sy = 24, readonly sz = 32, seed = 1) {
-    if (![sx, sy, sz].every(n => Number.isSafeInteger(n) && n > 0)) {
-      throw new RangeError('Grid dimensions must be positive integers')
-    }
+    if (sx < 1 || sy < 1 || sz < 1) throw new RangeError('Grid dimensions must be positive')
     this.layer = sx * sz
     this.volume = this.layer * sy
     this.materialId = new Uint8Array(this.volume)

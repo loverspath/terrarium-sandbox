@@ -164,7 +164,7 @@ export class Diorama {
     this.applyWorldLayout();
     this.voxels.sync(this.world, true);
     this.fauna.update(this.world, 0.016);
-    this.updateLighting();
+    this.updateLighting(0.016);
     this.measureHost();
     this.resetView();
 
@@ -213,7 +213,7 @@ export class Diorama {
 
     this.voxels.update(dt);
     this.fauna.update(this.world, dt);
-    this.updateLighting();
+    this.updateLighting(dt);
     this.controls.update();
 
     this.renderer.render(this.scene, this.camera);
@@ -346,7 +346,7 @@ export class Diorama {
     this.camera.updateProjectionMatrix();
   }
 
-  private updateLighting(): void {
+  private updateLighting(dt = 0.016): void {
     const atmo = this.world.atmosphere;
     const light = Math.max(0, Math.min(1, atmo ? atmo.light : 1));
     const cycle = atmo ? atmo.lightCycle : 0.35;
@@ -392,7 +392,7 @@ export class Diorama {
       this.scene.background.copy(BACKDROP_NIGHT).lerp(BACKDROP_DAY, 0.25 + 0.75 * light);
     }
 
-    this.terrariumCase.updateAtmosphere(humidity, light);
+    this.terrariumCase.updateAtmosphere(humidity, light, this.world.lid === 'open', dt);
   }
 
   public dispose(): void {

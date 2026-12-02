@@ -103,6 +103,7 @@ export class VoxelRenderer {
 
   private lastWorld: World | null = null;
   private lastRevision = -1;
+  private moldBloom = false;
   private waterPhase = 0;
 
   // Reusable scratch buffer for RGB output (zero allocation in loop)
@@ -259,6 +260,7 @@ export class VoxelRenderer {
     this.ensureCapacity(world);
     this.lastWorld = world;
     this.lastRevision = world.revision;
+    this.moldBloom = world.atmosphere.humidity > 0.85;
 
     const sx = world.sx;
     const sy = world.sy;
@@ -460,27 +462,38 @@ export class VoxelRenderer {
         break;
       }
       case Mat.Moss: {
-        // Harmonized velvety botanical moss green, lusher when moist
+        // Harmonized velvety botanical moss green, yellowing toward dry ochre as stress (meta) rises
         const lush = 0.35 + 0.65 * m;
-        r = 0.39 + 0.13 * lush + jitter * 1.4;
-        g = 0.55 + 0.17 * lush + jitter * 1.35;
-        b = 0.27 + 0.04 * lush + jitter * 0.45;
+        const stress = Math.min(1, meta / 200);
+        const br = 0.39 + 0.13 * lush + jitter * 1.4;
+        const bg = 0.55 + 0.17 * lush + jitter * 1.35;
+        const bb = 0.27 + 0.04 * lush + jitter * 0.45;
+        r = br + (0.60 - br) * stress * 0.82;
+        g = bg + (0.47 - bg) * stress * 0.82;
+        b = bb + (0.21 - bb) * stress * 0.82;
         break;
       }
       case Mat.Leaf: {
-        // Botanical forest foliage with gentle sunlit canopy gradient
+        // Botanical forest foliage with canopy gradient + stress yellowing/browning
         const canopy = Math.min(1, y / Math.max(1, sy - 1));
-        const tint = (meta & 3) * 0.02;
-        r = 0.27 + canopy * 0.08 + tint + jitter * 0.7;
-        g = 0.48 + canopy * 0.11 + tint + jitter * 0.9;
-        b = 0.24 + canopy * 0.04 + jitter * 0.45;
+        const stress = Math.min(1, meta / 200);
+        const br = 0.27 + canopy * 0.08 + jitter * 0.7;
+        const bg = 0.48 + canopy * 0.11 + jitter * 0.9;
+        const bb = 0.24 + canopy * 0.04 + jitter * 0.45;
+        r = br + (0.59 - br) * stress * 0.84;
+        g = bg + (0.45 - bg) * stress * 0.84;
+        b = bb + (0.20 - bb) * stress * 0.84;
         break;
       }
       case Mat.Stem: {
-        // Warm woody olive-bark
-        r = 0.40 + jitter * 0.5;
-        g = 0.32 + jitter * 0.45;
-        b = 0.23 + jitter * 0.35;
+        // Warm woody olive-bark shifting brittle pale brown when stressed
+        const stress = Math.min(1, meta / 200);
+        const br = 0.40 + jitter * 0.5;
+        const bg = 0.32 + jitter * 0.45;
+        const bb = 0.23 + jitter * 0.35;
+        r = br + (0.42 - br) * stress * 0.65;
+        g = bg + (0.31 - bg) * stress * 0.65;
+        b = bb + (0.21 - bb) * stress * 0.65;
         break;
       }
       case Mat.Stone: {
@@ -510,10 +523,16 @@ export class VoxelRenderer {
         break;
       }
       case Mat.Mycelium: {
-        // Delicate pale ivory-cream fungal hyphae
-        r = 0.86 + jitter * 0.35;
-        g = 0.82 + jitter * 0.35;
-        b = 0.74 + jitter * 0.35;
+        // Pale ivory hyphae; surges into bright cottony white-cream during mold bloom
+        if (this.moldBloom) {
+          r = 0.95 + jitter * 0.22;
+          g = 0.96 + jitter * 0.22;
+          b = 0.92 + jitter * 0.22;
+        } else {
+          r = 0.86 + jitter * 0.35;
+          g = 0.82 + jitter * 0.35;
+          b = 0.74 + jitter * 0.35;
+        }
         break;
       }
       case Mat.Mushroom: {

@@ -1,5 +1,6 @@
 import type { Agent, Species, State } from '../agents/fauna';
-import type { World } from '../core/world';
+import { diagnoseWorld } from '../core/simulation';
+import type { EcoMode, LidState, LightMode, World } from '../core/world';
 import { Mat, materials } from '../materials/registry';
 import './style.css';
 
@@ -25,6 +26,9 @@ export interface PanelActions {
   bgmTrack: (track: BgmTrackId) => void;
   bgmAutoSync: () => void;
   bgmVolume: (volume: number) => void;
+  ecoMode: (mode: EcoMode) => void;
+  lid: (state: LidState) => void;
+  lightMode: (mode: LightMode) => void;
 }
 
 type MetricKey = 'humidity' | 'o2' | 'co2' | 'light';
@@ -293,10 +297,16 @@ export class Panel {
   private activePreset: PresetKey = 'forest';
   private activeSpeed: SpeedValue = 1;
   private activeTool: ToolId = 'inspect';
+  private activeEcoMode: EcoMode = 'wild';
+  private activeLid: LidState = 'closed';
+  private activeLightMode: LightMode = 'cycle';
 
   private readonly presetTitleEl: HTMLElement;
   private readonly gridLabel: HTMLElement;
   private readonly speedButtons = new Map<SpeedValue, HTMLButtonElement>();
+  private readonly ecoButtons = new Map<EcoMode, HTMLButtonElement>();
+  private readonly lidBtn: HTMLButtonElement;
+  private readonly lightButtons = new Map<LightMode, HTMLButtonElement>();
   private readonly toolButtons = new Map<ToolId, HTMLButtonElement>();
 
   private readonly bgmToggleBtn: HTMLButtonElement;
@@ -316,6 +326,7 @@ export class Panel {
   private readonly speciesCountEls = new Map<Species, HTMLElement>();
   private readonly birthsCountEl: HTMLElement;
   private readonly predationsCountEl: HTMLElement;
+  private readonly ecoDiagBadgeEl: HTMLElement;
   private readonly feedEl: HTMLElement;
   private feedWorld: World | null = null;
   private feedAgents = new Set<Agent>();
@@ -466,8 +477,26 @@ export class Panel {
     // Section 1: Controls & Field Tools
     const toolsSection = createEl('section', 'viv-section');
     const toolsHead = createEl('div', 'viv-section-head');
+    const ecoGroup = createEl('div', 'viv-eco-mode-group');
+    ecoGroup.setAttribute('role', 'group');
+    ecoGroup.setAttribute('aria-label', 'Ecosystem rules');
+    const ecoDefs: ReadonlyArray<{ mode: EcoMode; label: string; title: string }> = [
+      { mode: 'wild', label: '🔥 Wild', title: 'Wild: realistic ecological collapse, no extinction shields' },
+      { mode: 'gentle', label: '🌿 Gentle', title: 'Gentle: buffered stress & prey protection' },
+    ];
+    ecoDefs.forEach(({ mode, label, title }) => {
+      const btn = createEl('button', 'viv-eco-mode-btn', label);
+      btn.type = 'button';
+      btn.title = title;
+      btn.dataset.ecoMode = mode;
+      btn.setAttribute('aria-pressed', String(mode === this.activeEcoMode));
+      btn.addEventListener('click', () => this.selectEcoMode(mode));
+      this.ecoButtons.set(mode, btn);
+      ecoGroup.append(btn);
+    });
     toolsHead.append(
       createEl('h3', 'viv-section-title', 'Field Controls'),
+      ecoGroup,
     );
 
     const speedGroup = createEl('div', 'viv-speed-group');
@@ -511,7 +540,34 @@ export class Panel {
     faunaGrid.setAttribute('aria-label', 'Fauna spawn tools');
     FAUNA_TOOLS.forEach((def) => faunaGrid.append(buildToolButton(def)));
 
-    toolsSection.append(toolsHead, speedGroup, fieldGrid, faunaSubhead, faunaGrid);
+    const envStrip = createEl('div', 'viv-env-strip');
+    this.lidBtn = createEl('button', 'viv-lid-btn', 'Lid: Closed');
+    this.lidBtn.type = 'button';
+    this.lidBtn.title = 'Toggle jar lid ventilation (open dries & vents O2/CO2)';
+    this.lidBtn.setAttribute('aria-label', 'Toggle lid ventilation');
+    this.lidBtn.setAttribute('aria-pressed', 'false');
+    this.lidBtn.addEventListener('click', () => this.toggleLid());
+
+    const lightGroup = createEl('div', 'viv-light-group');
+    lightGroup.setAttribute('role', 'group');
+    lightGroup.setAttribute('aria-label', 'Lighting mode');
+    const lightDefs: ReadonlyArray<{ mode: LightMode; label: string; aria: string }> = [
+      { mode: 'cycle', label: 'Cycle', aria: 'Light cycle' },
+      { mode: 'on', label: 'On', aria: 'Light on' },
+      { mode: 'dark', label: 'Dark', aria: 'Light dark' },
+    ];
+    lightDefs.forEach(({ mode, label, aria }) => {
+      const btn = createEl('button', 'viv-light-btn', label);
+      btn.type = 'button';
+      btn.setAttribute('aria-label', aria);
+      btn.setAttribute('aria-pressed', String(mode === this.activeLightMode));
+      btn.addEventListener('click', () => this.selectLightMode(mode));
+      this.lightButtons.set(mode, btn);
+      lightGroup.append(btn);
+    });
+    envStrip.append(this.lidBtn, lightGroup);
+
+    toolsSection.append(toolsHead, speedGroup, envStrip, fieldGrid, faunaSubhead, faunaGrid);
 
     // Section 2: Atmosphere
     const atmoSection = createEl('section', 'viv-section');
@@ -532,7 +588,12 @@ export class Panel {
     const popSection = createEl('section', 'viv-section');
     const popHead = createEl('div', 'viv-section-head');
     this.totalBiomassEl = createEl('span', 'viv-section-meta', '0 voxels');
-    popHead.append(createEl('h3', 'viv-section-title', 'Populations'), this.totalBiomassEl);
+    const popMetaWrap = createEl('div', 'viv-pop-head-meta');
+    this.ecoDiagBadgeEl = createEl('span', 'viv-eco-badge', 'Balanced');
+    this.ecoDiagBadgeEl.dataset.tone = 'ok';
+    this.ecoDiagBadgeEl.title = 'Live ecological diagnosis';
+    popMetaWrap.append(this.ecoDiagBadgeEl, this.totalBiomassEl);
+    popHead.append(createEl('h3', 'viv-section-title', 'Populations'), popMetaWrap);
 
     const popList = createEl('div', 'viv-pop-list');
     FLORA_ROWS.forEach((row) => {
@@ -730,6 +791,10 @@ export class Panel {
       }
     }
 
+    const diag = diagnoseWorld(world);
+    this.ecoDiagBadgeEl.textContent = diag.label;
+    this.ecoDiagBadgeEl.dataset.tone = diag.tone;
+
     this.birthsCountEl.textContent = world.births.toLocaleString();
     this.predationsCountEl.textContent = world.predations.toLocaleString();
     if (shouldSample) this.updateFeed(world);
@@ -883,6 +948,30 @@ export class Panel {
       this.liveLabelEl.textContent = `Live · ${speed}×`;
     }
     this.actions.speed(speed);
+  }
+
+  private selectEcoMode(mode: EcoMode): void {
+    this.activeEcoMode = mode;
+    this.ecoButtons.forEach((btn, m) => {
+      btn.setAttribute('aria-pressed', String(m === mode));
+    });
+    this.actions.ecoMode(mode);
+  }
+
+  private toggleLid(): void {
+    this.activeLid = this.activeLid === 'closed' ? 'open' : 'closed';
+    const isOpen = this.activeLid === 'open';
+    this.lidBtn.textContent = isOpen ? 'Lid: Open' : 'Lid: Closed';
+    this.lidBtn.setAttribute('aria-pressed', String(isOpen));
+    this.actions.lid(this.activeLid);
+  }
+
+  private selectLightMode(mode: LightMode): void {
+    this.activeLightMode = mode;
+    this.lightButtons.forEach((btn, m) => {
+      btn.setAttribute('aria-pressed', String(m === mode));
+    });
+    this.actions.lightMode(mode);
   }
 
   private selectTool(tool: ToolId): void {

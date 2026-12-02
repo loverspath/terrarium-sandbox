@@ -1,6 +1,7 @@
 import { isSpecies, spawnAgent } from './agents/fauna'
 import { AmbientBgm } from './audio/bgm'
 import { Clock } from './core/loop'
+import type { EcoMode, LidState, LightMode } from './core/world'
 import { Simulation } from './core/simulation'
 import { Mat } from './materials/registry'
 import { Diorama } from './render/scene'
@@ -11,11 +12,18 @@ const root = document.querySelector<HTMLElement>('#app')!
 let world = buildPreset('forest')
 const simulation = new Simulation(12)
 let tool: ToolId = 'inspect'
+let ecoMode: EcoMode = 'wild'
+let lidState: LidState = 'closed'
+let lightMode: LightMode = 'cycle'
 let refresh = 0
 let bgm!: AmbientBgm
 const panel = new Panel(root, {
   preset(key) {
     world = buildPreset(key)
+    world.ecoMode = ecoMode
+    world.lid = lidState
+    world.lightMode = lightMode
+    world.atmosphere.syncLight(world)
     scene.setWorld(world)
     panel.inspect(world, null)
     panel.update(world)
@@ -28,7 +36,22 @@ const panel = new Panel(root, {
   bgmToggle() { bgm.toggle() },
   bgmTrack(track) { bgm.selectTrack(track) },
   bgmAutoSync() { bgm.toggleAutoSync() },
-  bgmVolume(volume) { bgm.setVolume(volume) }
+  bgmVolume(volume) { bgm.setVolume(volume) },
+  ecoMode(mode) {
+    ecoMode = mode
+    world.ecoMode = mode
+  },
+  lid(state) {
+    lidState = state
+    world.lid = state
+    panel.update(world)
+  },
+  lightMode(mode) {
+    lightMode = mode
+    world.lightMode = mode
+    world.atmosphere.syncLight(world)
+    panel.update(world)
+  }
 })
 bgm = new AmbientBgm(snap => panel.updateBgm(snap))
 panel.updateBgm(bgm.snapshot())
