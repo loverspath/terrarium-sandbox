@@ -19,7 +19,13 @@ export class Simulation {
       const i = Math.floor(w.random() * w.volume)
       materials[w.materialId[i]].onRandomTick?.(w, i % w.sx, Math.floor(i / w.layer), Math.floor(i / w.sx) % w.sz)
     }
-    for (const agent of w.agents) agent.step(w)
+    // Newborns start next tick. A kill takes effect immediately, even if the
+    // victim's turn is later in this pass. Compact in place after all actions.
+    const adults = w.agents.length
+    for (let i = 0; i < adults; i++) w.agents[i].step(w)
+    let live = 0
+    for (const agent of w.agents) if (agent.alive) w.agents[live++] = agent
+    w.agents.length = live
     w.atmosphere.advance(w)
   }
 
@@ -31,10 +37,13 @@ export class Simulation {
       const soil = w.nearby(i, Mat.Soil)
       if (soil >= 0) {
         const absorbed = Math.min(w.moisture[i], 255 - w.moisture[soil], 9)
+        const solute = Math.min(255 - w.nutrients[soil], Math.round(w.nutrients[i] * absorbed / w.moisture[i]))
+        w.nutrients[soil] += solute
+        w.nutrients[i] -= solute
         w.moisture[soil] += absorbed
         w.moisture[i] -= absorbed
         if (absorbed) w.revision++
-        if (!w.moisture[i]) { w.write(i, Mat.Air); continue }
+        if (!w.moisture[i]) { w.dryWaterCell(i); continue }
       }
       const below = w.neighbor(i, 2)
       if (below >= 0 && (w.materialId[below] === Mat.Air ||
@@ -58,9 +67,12 @@ export class Simulation {
 
   private pour(w: World, from: number, to: number, available: number) {
     const amount = Math.min(available, 255 - w.moisture[to])
-    w.write(to, Mat.Water, w.moisture[to] + amount)
+    const solute = Math.min(255 - w.nutrients[to], Math.round(w.nutrients[from] * amount / w.moisture[from]))
+    w.write(to, Mat.Water, w.moisture[to] + amount, w.nutrients[to] + solute)
     this.waterStamp[to] = w.ticks >>> 0
     const left = w.moisture[from] - amount
-    w.write(from, left ? Mat.Water : Mat.Air, left)
+    w.nutrients[from] -= solute
+    if (left) w.write(from, Mat.Water, left, w.nutrients[from])
+    else w.dryWaterCell(from)
   }
 }

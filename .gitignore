@@ -1,7 +1,9 @@
 node_modules/
 dist/
 *.tsbuildinfo
-LEAD_TASK.md
-LEAD_REPORT.md
+LEAD_TASK*
+LEAD_REPORT*
 astra62_lead*
 run_astra62_lead.py
+opus55_lead*
+run_opus55_lead.py

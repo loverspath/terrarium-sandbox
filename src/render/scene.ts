@@ -1,9 +1,14 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import type { Agent } from '../agents/fauna';
 import type { World } from '../core/world';
 import { TerrariumCase } from './case';
 import { FaunaRenderer } from './fauna';
 import { VoxelRenderer, type VoxelPickResult } from './voxels';
+
+export interface ScenePickResult extends VoxelPickResult {
+  agent?: Agent;
+}
 
 const BACKDROP_DAY = new THREE.Color(0xe1e6d9);
 const BACKDROP_NIGHT = new THREE.Color(0xc2cbbd);
@@ -48,6 +53,8 @@ export class Diorama {
   private readonly raycaster = new THREE.Raycaster();
   private readonly ndc = new THREE.Vector2();
   private readonly rayTargets: THREE.Object3D[];
+  private readonly rayTargetsWithAgents: THREE.Object3D[];
+  private readonly hitScratch: THREE.Intersection[] = [];
   private readonly tmpColor = new THREE.Color();
 
   private readonly resizeObserver: ResizeObserver;
@@ -135,6 +142,11 @@ export class Diorama {
     this.dioramaRoot.add(this.fauna.group);
 
     this.rayTargets = [this.voxels.opaqueMesh, this.voxels.translucentMesh];
+    this.rayTargetsWithAgents = [
+      this.voxels.opaqueMesh,
+      this.voxels.translucentMesh,
+      ...this.fauna.pickTargets,
+    ];
 
     // Real soft-shadow catching tabletop plane matching the sage studio backdrop
     this.shadowPlaneMat = new THREE.ShadowMaterial({
@@ -179,6 +191,8 @@ export class Diorama {
     this.voxels.sync(this.world, true);
     this.rayTargets[0] = this.voxels.opaqueMesh;
     this.rayTargets[1] = this.voxels.translucentMesh;
+    this.rayTargetsWithAgents[0] = this.voxels.opaqueMesh;
+    this.rayTargetsWithAgents[1] = this.voxels.translucentMesh;
     this.fauna.update(this.world, 0.016);
     this.updateLighting();
   }
@@ -193,6 +207,8 @@ export class Diorama {
     if (rebuilt) {
       this.rayTargets[0] = this.voxels.opaqueMesh;
       this.rayTargets[1] = this.voxels.translucentMesh;
+      this.rayTargetsWithAgents[0] = this.voxels.opaqueMesh;
+      this.rayTargetsWithAgents[1] = this.voxels.translucentMesh;
     }
 
     this.voxels.update(dt);
@@ -203,7 +219,7 @@ export class Diorama {
     this.renderer.render(this.scene, this.camera);
   }
 
-  public pick(clientX: number, clientY: number): VoxelPickResult | null {
+  public pick(clientX: number, clientY: number, includeAgents = false): ScenePickResult | null {
     if (this.disposed) return null;
 
     const rect = this.renderer.domElement.getBoundingClientRect();
@@ -216,10 +232,34 @@ export class Diorama {
     this.ndc.set(rx * 2 - 1, -(ry * 2 - 1));
     this.raycaster.setFromCamera(this.ndc, this.camera);
 
-    const hits = this.raycaster.intersectObjects(this.rayTargets, false);
+    this.hitScratch.length = 0;
+    const targets = includeAgents ? this.rayTargetsWithAgents : this.rayTargets;
+    const hits = this.raycaster.intersectObjects(targets, false, this.hitScratch);
     if (hits.length === 0) return null;
 
-    return this.voxels.resolveHit(hits[0]);
+    for (let i = 0; i < hits.length; i++) {
+      const hit = hits[i];
+      if (includeAgents) {
+        const agent = this.fauna.resolveHit(hit);
+        if (agent) {
+          const normal = hit.face?.normal;
+          return {
+            x: Math.max(0, Math.min(this.world.sx - 1, Math.round(agent.x))),
+            y: Math.max(0, Math.min(this.world.sy - 1, Math.round(agent.y))),
+            z: Math.max(0, Math.min(this.world.sz - 1, Math.round(agent.z))),
+            nx: normal ? Math.round(normal.x) : 0,
+            ny: normal ? Math.round(normal.y) : 1,
+            nz: normal ? Math.round(normal.z) : 0,
+            agent,
+          };
+        }
+      }
+
+      const voxelHit = this.voxels.resolveHit(hit);
+      if (voxelHit) return voxelHit;
+    }
+
+    return null;
   }
 
   public zoom(factor: number): void {

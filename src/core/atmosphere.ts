@@ -17,7 +17,7 @@ export class Atmosphere {
     if (amount <= 0) return
     this.humidity += amount / capacity
     world.moisture[i] -= amount
-    if (world.materialId[i] === Mat.Water && world.moisture[i] === 0) world.write(i, Mat.Air)
+    if (world.materialId[i] === Mat.Water && world.moisture[i] === 0) world.dryWaterCell(i)
     else world.revision++
   }
 

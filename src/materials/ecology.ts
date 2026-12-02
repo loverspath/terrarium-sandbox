@@ -88,12 +88,12 @@ export function fungusTick(w: World, x: number, y: number, z: number) {
   if (!shaded && w.random() > 0.08) return
   const food = w.nearby(i, Mat.OrganicMatter)
   if (food >= 0 && soil >= 0 && w.random() < 0.35) {
-    const returned = Math.min(255 - w.nutrients[soil], 28 + w.nutrients[food])
+    const available = w.organicNutrients(food)
+    const returned = Math.min(255 - w.nutrients[soil], available)
     w.nutrients[soil] += returned
-    const stored = w.nutrients[i] + 12
     const wet = w.moisture[food]
-    w.write(food, Mat.Mycelium, wet, Math.max(0, w.nutrients[food] - returned))
-    w.nutrients[i] = Math.min(255, stored)
+    const left = available - returned
+    w.write(food, left > 255 ? Mat.OrganicMatter : Mat.Mycelium, wet, left)
     w.atmosphere.exchange(w, false)
   }
   if (w.materialId[i] === Mat.Mycelium && w.atmosphere.humidity >= 0.65 &&

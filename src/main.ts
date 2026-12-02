@@ -1,4 +1,4 @@
-import { spawnAgent } from './agents/fauna'
+import { isSpecies, spawnAgent } from './agents/fauna'
 import { Clock } from './core/loop'
 import { Simulation } from './core/simulation'
 import { Mat } from './materials/registry'
@@ -29,7 +29,7 @@ type Hit = NonNullable<ReturnType<Diorama['pick']>>
 function place(hit: Hit) {
   const { x, y, z, nx, ny, nz } = hit
   if (tool === 'inspect') return
-  if (tool === 'isopod' || tool === 'earthworm') {
+  if (isSpecies(tool)) {
     spawnAgent(world, tool, x, y, z)
     return
   }
@@ -71,7 +71,7 @@ viewport.addEventListener('pointercancel', () => { pressed = null })
 viewport.addEventListener('pointerup', e => {
   if (pressed && e.pointerId === pressed.id && !dragged && onCanvas(e) &&
       Math.hypot(e.clientX - pressed.x, e.clientY - pressed.y) <= 5) {
-    const hit = scene.pick(e.clientX, e.clientY)
+    const hit = scene.pick(e.clientX, e.clientY, tool === 'inspect')
     if (hit) {
       place(hit)
       panel.inspect(world, hit)
@@ -90,7 +90,7 @@ const clock = new Clock(simulation.ticksPerSecond, () => simulation.step(world),
     hoverDirty = true
   }
   if (hoverDirty) {
-    panel.inspect(world, hover ? scene.pick(hover.x, hover.y) : null)
+    panel.inspect(world, hover ? scene.pick(hover.x, hover.y, true) : null)
     hoverDirty = false
   }
 })

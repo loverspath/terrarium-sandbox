@@ -1,6 +1,6 @@
 import { World } from '../core/world';
 import { Mat } from '../materials/registry';
-import { spawnAgent } from '../agents/fauna';
+import { spawnAgent, type Species } from '../agents/fauna';
 
 
 
@@ -598,6 +598,90 @@ function buildMushroom(
   }
 }
 
+function spawnOnSurface(
+  world: World,
+  kind: Species,
+  u: number,
+  v: number,
+  useFloor = false,
+  preferred?: ReadonlyArray<Mat>
+): boolean {
+  const baseX = clamp(Math.round(world.sx * u), 1, Math.max(1, world.sx - 2));
+  const baseZ = clamp(Math.round(world.sz * v), 1, Math.max(1, world.sz - 2));
+
+  const tryPlace = (onlyPreferred: boolean, maxR: number): boolean => {
+    for (let r = 0; r <= maxR; r++) {
+      for (let dz = -r; dz <= r; dz++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+          const ix = clamp(baseX + dx, 1, Math.max(1, world.sx - 2));
+          const iz = clamp(baseZ + dz, 1, Math.max(1, world.sz - 2));
+          const gy = useFloor ? findFloorY(world, ix, iz) : findGroundY(world, ix, iz);
+          const gm = world.get(ix, gy, iz);
+          if (gm === Mat.Water || gm === Mat.Air) continue;
+          if (onlyPreferred && preferred && !preferred.includes(gm)) continue;
+          if (gy + 1 < world.sy && world.get(ix, gy + 1, iz) === Mat.Air) {
+            return spawnAgent(world, kind, ix, gy + 1, iz);
+          }
+        }
+      }
+    }
+    return false;
+  };
+
+  if (preferred && preferred.length > 0 && tryPlace(true, 3)) {
+    return true;
+  }
+  return tryPlace(false, 4);
+}
+
+function spawnOnFoliage(world: World, kind: Species, u: number, v: number): boolean {
+  const baseX = clamp(Math.round(world.sx * u), 1, Math.max(1, world.sx - 2));
+  const baseZ = clamp(Math.round(world.sz * v), 1, Math.max(1, world.sz - 2));
+
+  for (let r = 0; r <= 4; r++) {
+    for (let dz = -r; dz <= r; dz++) {
+      for (let dx = -r; dx <= r; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+        const ix = clamp(baseX + dx, 1, Math.max(1, world.sx - 2));
+        const iz = clamp(baseZ + dz, 1, Math.max(1, world.sz - 2));
+        for (let y = world.sy - 2; y >= 1; y--) {
+          const m = world.get(ix, y, iz);
+          if ((m === Mat.Leaf || m === Mat.Stem) && world.get(ix, y + 1, iz) === Mat.Air) {
+            return spawnAgent(world, kind, ix, y + 1, iz);
+          }
+        }
+      }
+    }
+  }
+  return spawnOnSurface(world, kind, u, v, false, [Mat.Moss, Mat.Soil, Mat.OrganicMatter]);
+}
+
+function spawnInSoil(world: World, u: number, v: number, useFloor = false): boolean {
+  const baseX = clamp(Math.round((world.sx - 1) * u), 0, world.sx - 1);
+  const baseZ = clamp(Math.round(world.sz * v), 1, Math.max(1, world.sz - 2));
+
+  for (let r = 0; r <= 2; r++) {
+    for (let dz = -r; dz <= r; dz++) {
+      for (let dx = -r; dx <= r; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+        const wx = clamp(baseX + dx, 0, world.sx - 1);
+        const wz = clamp(baseZ + dz, 1, Math.max(1, world.sz - 2));
+        const gy = useFloor ? findFloorY(world, wx, wz) : findGroundY(world, wx, wz);
+        for (let d = 1; d >= 0; d--) {
+          const wy = clamp(gy - d, 1, Math.max(1, world.sy - 2));
+          if (world.get(wx, wy, wz) === Mat.Soil) {
+            return spawnAgent(world, 'earthworm', wx, wy, wz);
+          }
+        }
+      }
+    }
+  }
+  const gy = useFloor ? findFloorY(world, baseX, baseZ) : findGroundY(world, baseX, baseZ);
+  const wy = clamp(gy - 1, 1, Math.max(1, world.sy - 2));
+  return spawnAgent(world, 'earthworm', baseX, wy, baseZ);
+}
+
 function buildForest(sx: number, sy: number, sz: number): World {
   const seed = 104729;
   const world = new World(sx, sy, sz, seed);
@@ -873,7 +957,7 @@ function buildForest(sx: number, sy: number, sz: number): World {
     }
   }
 
-  // 7. Spawn isopods on safe walkable forest floor spots
+  // 7. Spawn balanced woodland fauna (decomposers, herbivores, and predators)
   const isopodCandidates: Array<[number, number]> = [
     [0.30, 0.48],
     [0.44, 0.46],
@@ -883,24 +967,59 @@ function buildForest(sx: number, sy: number, sz: number): World {
   const isopodCount = Math.max(2, Math.min(isopodCandidates.length, Math.round(3.5 * scaleXZ)));
   for (let i = 0; i < isopodCount; i++) {
     const [iu, iv] = isopodCandidates[i];
-    const baseX = clamp(Math.round(sx * iu), 1, sx - 2);
-    const baseZ = clamp(Math.round(sz * iv), 1, sz - 2);
-    let placed = false;
-    for (let r = 0; r <= 2 && !placed; r++) {
-      for (let dz = -r; dz <= r && !placed; dz++) {
-        for (let dx = -r; dx <= r && !placed; dx++) {
-          const ix = clamp(baseX + dx, 1, sx - 2);
-          const iz = clamp(baseZ + dz, 1, sz - 2);
-          const gy = findGroundY(world, ix, iz);
-          const gm = world.get(ix, gy, iz);
-          if (gm !== Mat.Water && gy + 1 < sy && world.get(ix, gy + 1, iz) === Mat.Air) {
-            spawnAgent(world, 'isopod', ix, gy + 1, iz);
-            placed = true;
-          }
-        }
-      }
-    }
+    spawnOnSurface(world, 'isopod', iu, iv, false, [Mat.OrganicMatter, Mat.Moss, Mat.Soil]);
   }
+
+  // Earthworms aerating moist loam beneath ferns and pond bank
+  const forestWormCandidates: Array<[number, number]> = [
+    [0.32, 0.56],
+    [0.50, 0.62],
+  ];
+  const forestWormCount = Math.max(1, Math.min(forestWormCandidates.length, Math.round(2.0 * scaleXZ)));
+  for (let i = 0; i < forestWormCount; i++) {
+    const [wu, wv] = forestWormCandidates[i];
+    spawnInSoil(world, wu, wv, false);
+  }
+
+  // Aphids feeding on the miniature tree canopy and bracken fern fronds
+  const forestAphidCandidates: Array<[number, number]> = [
+    [0.21, 0.25],
+    [0.18, 0.54],
+    [0.35, 0.41],
+    [0.29, 0.76],
+  ];
+  const forestAphidCount = Math.max(2, Math.min(forestAphidCandidates.length, Math.round(3.2 * scaleXZ)));
+  for (let i = 0; i < forestAphidCount; i++) {
+    const [au, av] = forestAphidCandidates[i];
+    spawnOnFoliage(world, 'aphid', au, av);
+    spawnOnSurface(world, 'aphid', au + 0.06, av + 0.04, false, [Mat.Moss]);
+  }
+
+  // Snails grazing damp moss along the pond bank and mossy boulders
+  const forestSnailCandidates: Array<[number, number]> = [
+    [0.46, 0.64],
+    [0.58, 0.34],
+  ];
+  const forestSnailCount = Math.max(1, Math.min(forestSnailCandidates.length, Math.round(2.0 * scaleXZ)));
+  for (let i = 0; i < forestSnailCount; i++) {
+    const [su, sv] = forestSnailCandidates[i];
+    spawnOnSurface(world, 'aphid', su - 0.05, sv, false, [Mat.Moss]);
+    spawnOnSurface(world, 'snail', su, sv, false, [Mat.Moss, Mat.Stone, Mat.Soil]);
+  }
+
+  // Spiders ambushing near the rocky shoulder and fern-tree junction
+  const forestSpiderCandidates: Array<[number, number]> = [
+    [0.48, 0.28],
+    [0.28, 0.42],
+  ];
+  const forestSpiderCount = Math.max(1, Math.min(forestSpiderCandidates.length, Math.round(1.6 * scaleXZ)));
+  for (let i = 0; i < forestSpiderCount; i++) {
+    const [pu, pv] = forestSpiderCandidates[i];
+    spawnOnSurface(world, 'spider', pu, pv, false, [Mat.Stone, Mat.Moss, Mat.Soil]);
+  }
+
+  // Woodland frog perched along the damp mossy pond margin
+  spawnOnSurface(world, 'frog', 0.52, 0.66, false, [Mat.Moss, Mat.Soil, Mat.Stone, Mat.Gravel]);
 
   // A bank-side fern exposes fine root branches on the front soil section.
   const bankX = Math.floor(sx * 0.29), bankZ = sz - 1;
@@ -1309,7 +1428,7 @@ function buildNook(sx: number, sy: number, sz: number): World {
     seed + 450
   );
 
-  // 5. Spawn earthworm(s) in the rich, damp grotto soil & beneath the decaying log
+  // 5. Spawn balanced fungal-grotto fauna (decomposers, humid grazers, and cavern predators)
   const wormCandidates: Array<[number, number]> = [
     [1.0, 0.54],
     [0.58, 0.70],
@@ -1318,11 +1437,509 @@ function buildNook(sx: number, sy: number, sz: number): World {
   const wormCount = Math.max(1, Math.min(wormCandidates.length, Math.round(2.5 * scaleXZ)));
   for (let i = 0; i < wormCount; i++) {
     const [wu, wv] = wormCandidates[i];
-    const wx = clamp(Math.round((sx - 1) * wu), 0, sx - 1);
-    const wz = clamp(Math.round(sz * wv), 1, sz - 2);
-    const gy = findFloorY(world, wx, wz);
-    const wy = clamp(gy - 1, 1, Math.max(1, sy - 2));
-    spawnAgent(world, 'earthworm', wx, wy, wz);
+    spawnInSoil(world, wu, wv, true);
+  }
+
+  // Isopods scavenging the decaying log and damp fungal humus
+  const nookIsopodCandidates: Array<[number, number]> = [
+    [0.44, 0.66],
+    [0.56, 0.54],
+    [0.34, 0.58],
+  ];
+  const nookIsopodCount = Math.max(2, Math.min(nookIsopodCandidates.length, Math.round(2.8 * scaleXZ)));
+  for (let i = 0; i < nookIsopodCount; i++) {
+    const [iu, iv] = nookIsopodCandidates[i];
+    spawnOnSurface(world, 'isopod', iu, iv, true, [Mat.OrganicMatter, Mat.Mycelium, Mat.Moss, Mat.Soil]);
+  }
+
+  // Snails thriving in the high-humidity grotto around moss, log, and seep
+  const nookSnailCandidates: Array<[number, number]> = [
+    [0.50, 0.46],
+    [0.64, 0.60],
+    [0.36, 0.72],
+  ];
+  const nookSnailCount = Math.max(2, Math.min(nookSnailCandidates.length, Math.round(2.8 * scaleXZ)));
+  for (let i = 0; i < nookSnailCount; i++) {
+    const [su, sv] = nookSnailCandidates[i];
+    spawnOnSurface(world, 'aphid', su - 0.05, sv, false, [Mat.Moss]);
+    spawnOnSurface(world, 'snail', su, sv, true, [Mat.Moss, Mat.OrganicMatter, Mat.Mycelium, Mat.Soil]);
+  }
+
+  // Shade-adapted aphids on the grotto fern and mossy crest
+  const nookAphidCandidates: Array<[number, number]> = [
+    [0.24, 0.78],
+    [0.32, 0.68],
+  ];
+  const nookAphidCount = Math.max(1, Math.min(nookAphidCandidates.length, Math.round(1.6 * scaleXZ)));
+  for (let i = 0; i < nookAphidCount; i++) {
+    const [au, av] = nookAphidCandidates[i];
+    spawnOnFoliage(world, 'aphid', au, av);
+    spawnOnSurface(world, 'aphid', au + 0.06, av + 0.04, false, [Mat.Moss]);
+  }
+
+  // Grotto spiders ambushing along the stone arch flanks and decaying log
+  const nookSpiderCandidates: Array<[number, number]> = [
+    [0.28, 0.54],
+    [0.62, 0.44],
+  ];
+  const nookSpiderCount = Math.max(1, Math.min(nookSpiderCandidates.length, Math.round(1.8 * scaleXZ)));
+  for (let i = 0; i < nookSpiderCount; i++) {
+    const [pu, pv] = nookSpiderCandidates[i];
+    spawnOnSurface(world, 'spider', pu, pv, true, [Mat.Stone, Mat.OrganicMatter, Mat.Moss, Mat.Soil]);
+  }
+
+  // Damp-seep frog patrolling the front-right water hollow
+  spawnOnSurface(world, 'frog', 0.70, 0.58, true, [Mat.Moss, Mat.Soil, Mat.Gravel, Mat.Stone]);
+
+  return world;
+}
+
+function buildJungle(sx: number, sy: number, sz: number): World {
+  const seed = 337541;
+  const world = new World(sx, sy, sz, seed);
+  const scaleXZ = Math.min(sx, sz) / 32;
+  const scaleY = sy / 24;
+
+  // Lush, warm, humid trophic jungle vivarium microclimate
+  world.atmosphere.humidity = 0.86;
+  world.atmosphere.co2 = 0.00065;
+  world.atmosphere.o2 = 0.212;
+  world.atmosphere.lightCycle = 0.30;
+  world.atmosphere.light = 0.82;
+
+  const hm = createHeightMap(sx, sz);
+  const waterY = clamp(Math.round(sy * 0.21), 2, Math.max(2, sy - 6));
+  const poolDepth = Math.max(1, Math.min(waterY - 1, Math.round(2.1 * scaleY)));
+
+  // 1. Sculpt bounded terraced jungle basin with meandering central-front stream & wetland pool
+  // Keeps wet soil, water banks, elevated mossy ledges, and shaded refuges within close reach.
+  for (let z = 0; z < sz; z++) {
+    const v = sz > 1 ? z / (sz - 1) : 0.5;
+    for (let x = 0; x < sx; x++) {
+      const u = sx > 1 ? x / (sx - 1) : 0.5;
+
+      const noise = fbm2D(u, v, seed);
+      // Elevated back rim (both back-left and back-right) cradling a lush terraced clearing
+      const backRidge = (1 - v) * 0.20 + Math.abs(u - 0.52) * 0.08;
+      const bowl = Math.max(0, 1 - Math.hypot((u - 0.54) * 1.45, (v - 0.58) * 1.45)) * 0.06;
+      const microTerrace = Math.sin(u * Math.PI * 1.8 - v * 1.4) * 0.03;
+
+      let hFloat = sy * (0.23 + backRidge - bowl + (noise - 0.5) * 0.08 + microTerrace);
+
+      // Meandering jungle stream curving from back-center into a broad front-right wetland pool
+      const streamCenterU = 0.56 + Math.sin(v * Math.PI * 1.5 - 0.35) * 0.11;
+      const streamDist = Math.abs(u - streamCenterU) / 0.105;
+      const poolDist = Math.hypot((u - 0.66) / 0.19, (v - 0.66) / 0.18);
+      const channelMask = v > 0.26 ? Math.min(streamDist, poolDist) : poolDist;
+
+      if (channelMask < 1.0) {
+        const carve = Math.pow(1 - channelMask, 0.78);
+        const basinFloor = waterY - poolDepth;
+        const target = waterY - carve * (poolDepth + 0.45);
+        hFloat = Math.min(hFloat, Math.max(basinFloor, target));
+      } else if (channelMask < 1.42) {
+        // Gently sloped wet marsh banks ideal for frogs, snails, and moss carpets
+        const bankT = (channelMask - 1.0) / 0.42;
+        const bankMax = waterY + 0.6 + bankT * (sy * 0.11);
+        hFloat = Math.min(hFloat, bankMax);
+      }
+
+      const h = clamp(Math.round(hFloat), 1, Math.max(2, sy - 6));
+      setHeight(hm, x, z, h);
+
+      const gravelTop = Math.max(0, Math.min(h - 1, Math.round(1.0 * scaleY + (noise > 0.64 ? 1 : 0))));
+
+      for (let y = 0; y <= h; y++) {
+        if (y <= gravelTop) {
+          const pebble = y === 0 && hash2D(x, z, seed + 5) > 0.82;
+          put(
+            world,
+            x,
+            y,
+            z,
+            pebble ? Mat.Stone : Mat.Gravel,
+            175 + (y === 0 ? 25 : 0),
+            38,
+            0
+          );
+        } else {
+          // Deeply hydrated, nutrient-dense jungle loam to sustain roots, worms, and moss long-run
+          const nearWater = channelMask < 1.65 ? 42 : 0;
+          const depthBonus = (h - y) * 7;
+          const moisture = clampByte(168 + nearWater + depthBonus + 48 * fbm2D(u, v, seed + 23));
+          const nutrients = clampByte(202 + (y === h ? 28 : 10));
+          put(world, x, y, z, Mat.Soil, moisture, nutrients, 0);
+        }
+      }
+
+      if (h < waterY) {
+        put(world, x, h, z, Mat.Gravel, 245, 55, 1);
+        for (let y = h + 1; y <= waterY; y++) {
+          put(world, x, y, z, Mat.Water, 255, 65, 0);
+        }
+      } else if (channelMask < 1.15 && h === waterY && hash2D(x, z, seed + 17) > 0.55) {
+        put(world, x, h, z, Mat.Gravel, 230, 55, 0);
+      }
+    }
+  }
+
+  // 2. Terraced rocky outcrop refuge (back-center-right) & mossy stream stepping stones
+  const r1x = Math.round(sx * 0.65);
+  const r1z = Math.round(sz * 0.22);
+  placeFacetedBoulder(
+    world,
+    r1x,
+    getHeight(hm, r1x, r1z) + Math.round(1.1 * scaleY),
+    r1z,
+    Math.max(1.7, 2.8 * scaleXZ),
+    Math.max(1.5, 2.4 * scaleY),
+    Math.max(1.6, 2.4 * scaleXZ),
+    0.14,
+    -0.12,
+    true,
+    seed + 101
+  );
+  placeFacetedBoulder(
+    world,
+    r1x - Math.round(2.3 * scaleXZ),
+    getHeight(hm, r1x - Math.round(2.3 * scaleXZ), r1z + Math.round(1.1 * scaleXZ)) + Math.round(0.45 * scaleY),
+    r1z + Math.round(1.1 * scaleXZ),
+    Math.max(1.2, 1.8 * scaleXZ),
+    Math.max(1.0, 1.5 * scaleY),
+    Math.max(1.2, 1.7 * scaleXZ),
+    -0.12,
+    0.15,
+    true,
+    seed + 102
+  );
+  // Mossy mid-clearing refuge stone between ferns and stream bank
+  const r2x = Math.round(sx * 0.44);
+  const r2z = Math.round(sz * 0.54);
+  placeFacetedBoulder(
+    world,
+    r2x,
+    getHeight(hm, r2x, r2z) + Math.round(0.4 * scaleY),
+    r2z,
+    Math.max(1.1, 1.7 * scaleXZ),
+    Math.max(0.9, 1.3 * scaleY),
+    Math.max(1.1, 1.6 * scaleXZ),
+    0.12,
+    0.12,
+    true,
+    seed + 103
+  );
+  // Partially submerged basking stone in the wetland pool for frogs & snails
+  const r3x = Math.round(sx * 0.64);
+  const r3z = Math.round(sz * 0.60);
+  placeFacetedBoulder(
+    world,
+    r3x,
+    waterY,
+    r3z,
+    Math.max(1.0, 1.45 * scaleXZ),
+    Math.max(0.9, 1.15 * scaleY),
+    Math.max(1.0, 1.35 * scaleXZ),
+    -0.08,
+    0.1,
+    true,
+    seed + 104
+  );
+
+  // 3. Fallen mossy nurse log across mid-left floor (refuge + long-run organic matter reserve)
+  const logStartX = sx * 0.22;
+  const logStartZ = sz * 0.64;
+  const logEndX = sx * 0.48;
+  const logEndZ = sz * 0.76;
+  const logRadius = Math.max(0.9, 1.35 * scaleXZ);
+  const logSteps = Math.max(8, Math.round(16 * scaleXZ));
+
+  for (let s = 0; s <= logSteps; s++) {
+    const t = s / logSteps;
+    const lx = logStartX + (logEndX - logStartX) * t;
+    const lz = logStartZ + (logEndZ - logStartZ) * t;
+    const gy = findGroundY(world, lx, lz);
+    const ly = gy + Math.max(1, Math.round(logRadius * 0.55));
+
+    for (let dy = -Math.ceil(logRadius); dy <= Math.ceil(logRadius); dy++) {
+      for (let dz = -Math.ceil(logRadius); dz <= Math.ceil(logRadius); dz++) {
+        for (let dx = -Math.ceil(logRadius); dx <= Math.ceil(logRadius); dx++) {
+          const dist = Math.hypot(dx, dy * 1.15, dz);
+          if (dist > logRadius) continue;
+          const px = Math.round(lx + dx);
+          const py = Math.round(ly + dy);
+          const pz = Math.round(lz + dz);
+          if (!world.inside(px, py, pz)) continue;
+          const isDecay = dy < 0 || ((t < 0.15 || t > 0.85) && hash2D(px, pz + py, seed + 160) > 0.42);
+          put(world, px, py, pz, Mat.OrganicMatter, isDecay ? 225 : 205, isDecay ? 248 : 210, isDecay ? 1 : 2);
+        }
+      }
+    }
+
+    const mx = Math.round(lx);
+    const mz = Math.round(lz);
+    if (world.inside(mx, gy, mz) && world.get(mx, gy, mz) === Mat.Soil) {
+      put(world, mx, gy, mz, Mat.Mycelium, 232, 228, 1);
+    }
+    const topLogY = Math.round(ly + logRadius);
+    if (hash2D(mx, mz, seed + 173) > 0.35) {
+      putIfAir(world, mx, topLogY + 1, mz, Mat.Moss, 228, 155, 2);
+    }
+  }
+
+  // 4. Rich emerald moss carpet across wet banks, clearings, and terraces (sustains snails & moisture)
+  for (let z = 0; z < sz; z++) {
+    const v = sz > 1 ? z / (sz - 1) : 0.5;
+    for (let x = 0; x < sx; x++) {
+      const u = sx > 1 ? x / (sx - 1) : 0.5;
+      const syTop = findSurfaceY(world, x, z);
+      const topMat = world.get(x, syTop, z);
+      if (topMat !== Mat.Soil) continue;
+
+      const patch = fbm2D(u * 2.1 + 4.3, v * 2.1 + 1.9, seed + 211);
+      const streamCenterU = 0.56 + Math.sin(v * Math.PI * 1.5 - 0.35) * 0.11;
+      const nearWater =
+        Math.abs(u - streamCenterU) < 0.24 ||
+        Math.hypot((u - 0.66) / 0.32, (v - 0.66) / 0.30) < 1.15;
+      const threshold = nearWater ? 0.34 : 0.46;
+
+      if (patch > threshold && syTop + 1 < world.sy) {
+        put(world, x, syTop + 1, z, Mat.Moss, 224, 155, patch > 0.66 ? 2 : 1);
+      }
+    }
+  }
+
+  // 5. Layered jungle canopy trees (hero back-left + understory back-right sapling)
+  buildMiniatureTree(
+    world,
+    Math.round(sx * 0.20),
+    Math.round(sz * 0.22),
+    clamp(Math.round(sy * 0.38), 4, Math.max(4, sy - 9)),
+    Math.max(1.2, 2.25 * scaleXZ),
+    seed + 301
+  );
+  buildMiniatureTree(
+    world,
+    Math.round(sx * 0.81),
+    Math.round(sz * 0.28),
+    clamp(Math.round(sy * 0.27), 3, Math.max(3, sy - 11)),
+    Math.max(1.0, 1.55 * scaleXZ),
+    seed + 302
+  );
+
+  // 6. Dense varied bracken ferns surrounding the clearing & stream banks (abundant aphid forage)
+  buildBrackenFern(
+    world,
+    Math.round(sx * 0.16),
+    Math.round(sz * 0.46),
+    Math.max(3, Math.round(5.0 * scaleXZ)),
+    6,
+    Math.max(1.8, 2.8 * scaleY),
+    0.2,
+    seed + 401
+  );
+  buildBrackenFern(
+    world,
+    Math.round(sx * 0.36),
+    Math.round(sz * 0.34),
+    Math.max(2.5, Math.round(4.4 * scaleXZ)),
+    5,
+    Math.max(1.6, 2.4 * scaleY),
+    0.85,
+    seed + 402
+  );
+  buildBrackenFern(
+    world,
+    Math.round(sx * 0.26),
+    Math.round(sz * 0.80),
+    Math.max(2, Math.round(3.9 * scaleXZ)),
+    5,
+    Math.max(1.4, 2.1 * scaleY),
+    1.5,
+    seed + 403
+  );
+  buildBrackenFern(
+    world,
+    Math.round(sx * 0.50),
+    Math.round(sz * 0.38),
+    Math.max(2, Math.round(3.6 * scaleXZ)),
+    4,
+    Math.max(1.3, 1.9 * scaleY),
+    2.2,
+    seed + 404
+  );
+  buildBrackenFern(
+    world,
+    Math.round(sx * 0.84),
+    Math.round(sz * 0.54),
+    Math.max(2, Math.round(3.8 * scaleXZ)),
+    5,
+    Math.max(1.4, 2.0 * scaleY),
+    2.75,
+    seed + 405
+  );
+
+  // Compact fungal clusters along the nurse log and shaded back-left root hollow
+  const logMidX = Math.round(sx * 0.36);
+  const logMidZ = Math.round(sz * 0.70);
+  buildMushroom(
+    world,
+    logMidX,
+    logMidZ,
+    Math.max(2, Math.round(2.8 * scaleY)),
+    Math.max(1.0, 1.45 * scaleXZ),
+    0.35 * scaleXZ,
+    0.3 * scaleXZ,
+    seed + 431,
+    findSurfaceY(world, logMidX, logMidZ)
+  );
+  buildMushroom(
+    world,
+    sx * 0.30,
+    sz * 0.67,
+    Math.max(1, Math.round(1.9 * scaleY)),
+    Math.max(0.75, 1.0 * scaleXZ),
+    -0.25,
+    0.25,
+    seed + 432
+  );
+  buildMushroom(
+    world,
+    sx * 0.45,
+    sz * 0.22,
+    Math.max(2, Math.round(2.6 * scaleY)),
+    Math.max(0.9, 1.3 * scaleXZ),
+    0.3,
+    0.4,
+    seed + 433
+  );
+
+  // 7. Rich OrganicMatter humus & leaf litter reserves across the vivarium for long-run sustainability
+  const jungleLitterSpots: Array<[number, number, number]> = [
+    [0.24, 0.34, 2.3],
+    [0.16, 0.58, 2.0],
+    [0.36, 0.50, 2.1],
+    [0.44, 0.66, 2.0],
+    [0.54, 0.28, 1.9],
+    [0.76, 0.38, 2.0],
+    [0.80, 0.72, 1.8],
+  ];
+  for (let i = 0; i < jungleLitterSpots.length; i++) {
+    const [lu, lv, lRad] = jungleLitterSpots[i];
+    const lx = Math.round(sx * lu);
+    const lz = Math.round(sz * lv);
+    const r = Math.max(1, Math.round(lRad * scaleXZ));
+    for (let dz = -r; dz <= r; dz++) {
+      for (let dx = -r; dx <= r; dx++) {
+        if (dx * dx + dz * dz > r * r + 1) continue;
+        const px = lx + dx;
+        const pz = lz + dz;
+        if (!world.inside(px, 1, pz)) continue;
+        if (hash2D(px, pz, seed + 520 + i) < 0.32) continue;
+        const gy = findGroundY(world, px, pz);
+        const gm = world.get(px, gy, pz);
+        if ((gm === Mat.Soil || gm === Mat.Moss) && world.get(px, gy + 1, pz) === Mat.Air) {
+          put(world, px, gy + 1, pz, Mat.OrganicMatter, 205, 245, 1);
+        }
+      }
+    }
+  }
+
+  // Front cutaway root cross-section for visual continuity with woodland vivariums
+  const bankX = Math.floor(sx * 0.30);
+  const bankZ = sz - 1;
+  const bankY = getHeight(hm, bankX, bankZ);
+  if (world.get(bankX, bankY, bankZ) === Mat.Soil && bankY + 1 < sy) {
+    put(world, bankX, bankY + 1, bankZ, Mat.Stem, 110, 80);
+    putIfAir(world, bankX, bankY + 2, bankZ, Mat.Leaf, 95, 65);
+    for (let d = 0; d < Math.min(5, bankY - 1); d++) {
+      const rx = bankX + Math.floor(d / 2);
+      const ry = bankY - d;
+      if (world.inside(rx, ry, bankZ) && world.get(rx, ry, bankZ) === Mat.Soil) {
+        const ri = world.index(rx, ry, bankZ);
+        put(world, rx, ry, bankZ, Mat.Root, world.moisture[ri], world.nutrients[ri]);
+      }
+    }
+  }
+
+  // 8. Spawn full trophic food web: decomposers -> herbivores -> ambush & amphibious predators
+  // Decomposers: isopods on nurse log, leaf litter, and damp clearings
+  const jungleIsopods: Array<[number, number]> = [
+    [0.32, 0.56],
+    [0.40, 0.72],
+    [0.24, 0.38],
+    [0.52, 0.36],
+    [0.76, 0.44],
+  ];
+  const jungleIsopodCount = Math.max(2, Math.min(jungleIsopods.length, Math.round(4.8 * scaleXZ)));
+  for (let i = 0; i < jungleIsopodCount; i++) {
+    const [iu, iv] = jungleIsopods[i];
+    spawnOnSurface(world, 'isopod', iu, iv, false, [Mat.OrganicMatter, Mat.Moss, Mat.Soil]);
+  }
+
+  // Decomposers: earthworms aerating wet soil along stream banks, nurse log, and tree roots
+  const jungleWorms: Array<[number, number]> = [
+    [0.34, 0.64],
+    [0.48, 0.56],
+    [0.76, 0.68],
+    [0.26, 0.34],
+  ];
+  const jungleWormCount = Math.max(2, Math.min(jungleWorms.length, Math.round(3.8 * scaleXZ)));
+  for (let i = 0; i < jungleWormCount; i++) {
+    const [wu, wv] = jungleWorms[i];
+    spawnInSoil(world, wu, wv, false);
+  }
+
+  // Herbivores (prey): aphids distributed across both canopies and layered bracken ferns
+  const jungleAphids: Array<[number, number]> = [
+    [0.21, 0.24],
+    [0.18, 0.47],
+    [0.36, 0.35],
+    [0.50, 0.39],
+    [0.80, 0.30],
+    [0.83, 0.54],
+  ];
+  const jungleAphidCount = Math.max(3, Math.min(jungleAphids.length, Math.round(5.8 * scaleXZ)));
+  for (let i = 0; i < jungleAphidCount; i++) {
+    const [au, av] = jungleAphids[i];
+    spawnOnFoliage(world, 'aphid', au, av);
+    spawnOnSurface(world, 'aphid', au + 0.06, av + 0.04, false, [Mat.Moss]);
+  }
+
+  // Herbivores (prey): snails grazing lush moss along stream margins, nurse log, and boulders
+  const jungleSnails: Array<[number, number]> = [
+    [0.46, 0.58],
+    [0.54, 0.74],
+    [0.74, 0.54],
+    [0.30, 0.62],
+  ];
+  const jungleSnailCount = Math.max(2, Math.min(jungleSnails.length, Math.round(3.8 * scaleXZ)));
+  for (let i = 0; i < jungleSnailCount; i++) {
+    const [su, sv] = jungleSnails[i];
+    spawnOnSurface(world, 'aphid', su - 0.05, sv, false, [Mat.Moss]);
+    spawnOnSurface(world, 'snail', su, sv, false, [Mat.Moss, Mat.OrganicMatter, Mat.Stone, Mat.Soil]);
+  }
+
+  // Predators: spiders stationed near rock refuges, fern edges, and the nurse log
+  const jungleSpiders: Array<[number, number]> = [
+    [0.60, 0.28],
+    [0.38, 0.44],
+    [0.42, 0.68],
+  ];
+  const jungleSpiderCount = Math.max(1, Math.min(jungleSpiders.length, Math.round(2.8 * scaleXZ)));
+  for (let i = 0; i < jungleSpiderCount; i++) {
+    const [pu, pv] = jungleSpiders[i];
+    spawnOnSurface(world, 'spider', pu, pv, false, [Mat.Stone, Mat.OrganicMatter, Mat.Moss, Mat.Soil]);
+  }
+
+  // Apex amphibious predators: frogs on opposing damp banks of the central stream & pool
+  const jungleFrogs: Array<[number, number]> = [
+    [0.50, 0.64],
+    [0.76, 0.64],
+  ];
+  const jungleFrogCount = Math.max(1, Math.min(jungleFrogs.length, Math.round(2.0 * scaleXZ)));
+  for (let i = 0; i < jungleFrogCount; i++) {
+    const [fu, fv] = jungleFrogs[i];
+    spawnOnSurface(world, 'frog', fu, fv, false, [Mat.Moss, Mat.Soil, Mat.Stone, Mat.Gravel]);
   }
 
   return world;
@@ -1331,6 +1948,7 @@ function buildNook(sx: number, sy: number, sz: number): World {
 export const presets = {
   forest: { name: 'Mossy Forest Jar', label: 'Mossy Forest Jar', build: buildForest },
   nook: { name: 'Bioluminescent Mushroom Nook', label: 'Mushroom Nook', build: buildNook },
+  jungle: { name: 'Trophic Jungle Vivarium', label: '생태 먹이사슬 정글', build: buildJungle },
 };
 export type PresetKey = keyof typeof presets;
 

@@ -1,17 +1,18 @@
+import type { Agent, Species, State } from '../agents/fauna';
 import type { World } from '../core/world';
 import { Mat, materials } from '../materials/registry';
 import './style.css';
 
 import { presets, type PresetKey } from '../templates/presets';
 export type SpeedValue = 0 | 1 | 5;
-export type ToolId =
-  | 'inspect'
-  | 'water'
-  | 'soil'
-  | 'seed'
-  | 'spore'
-  | 'isopod'
-  | 'earthworm';
+export type ToolId = 'inspect' | 'water' | 'soil' | 'seed' | 'spore' | Species;
+
+export interface InspectCell {
+  x: number;
+  y: number;
+  z: number;
+  agent?: Agent;
+}
 
 export interface PanelActions {
   preset: (key: PresetKey) => void;
@@ -22,6 +23,7 @@ export interface PanelActions {
 }
 
 type MetricKey = 'humidity' | 'o2' | 'co2' | 'light';
+type TrophicGroup = 'detritivores' | 'herbivores' | 'predators';
 
 interface SparkNodes {
   valueEl: HTMLElement;
@@ -31,7 +33,6 @@ interface SparkNodes {
 }
 
 interface PopRowNodes {
-  swatchEl: HTMLElement;
   fillEl: HTMLElement;
   countEl: HTMLElement;
 }
@@ -87,6 +88,34 @@ const ICONS = {
     <path d="M4.5 16.5c1.5-2.5 3.6-2.5 5 0s3.6 2.5 5 0 3.5-2.5 5-5.5"/>
     <path d="M7.8 13.7l.7 2.2M12.2 17.5l.6-2.2M16.4 13.3l1.7 1.4"/>
   </svg>`,
+  aphid: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <ellipse cx="12" cy="13.2" rx="3.8" ry="5.2"/>
+    <circle cx="12" cy="7" r="2"/>
+    <path d="M10.8 5.2 9 3.2M13.2 5.2 15 3.2"/>
+    <path d="M8.5 11.2 5.5 10M15.5 11.2 18.5 10M8.2 14 5.2 14.5M15.8 14 18.8 14.5M9.2 16.8 6.8 18.8M14.8 16.8 17.2 18.8"/>
+  </svg>`,
+  snail: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M3.5 17.5h14c1.6 0 2.8-.9 3-2.2.2-1.1-.6-1.8-1.6-1.8-1.2 0-2 .8-2.4 1.6"/>
+    <circle cx="10.5" cy="12" r="5"/>
+    <path d="M10.5 12a1.8 1.8 0 1 1 1.8-1.8c0 1.7-1.4 2.8-2.8 2.8"/>
+    <path d="M18.6 13.6 19.6 10.5M20 14l1.5-2.2"/>
+  </svg>`,
+  spider: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <circle cx="12" cy="8.5" r="2.2"/>
+    <ellipse cx="12" cy="14.5" rx="3.4" ry="4"/>
+    <path d="M9.8 8.2 6.2 5.5 4.2 7.2M14.2 8.2 17.8 5.5 19.8 7.2"/>
+    <path d="M9.4 10.2 5.4 10 3.6 12.2M14.6 10.2 18.6 10 20.4 12.2"/>
+    <path d="M8.8 13 5.2 14.2 4 16.8M15.2 13 18.8 14.2 20 16.8"/>
+    <path d="M9.4 16.2 6.8 18.8 6 20.8M14.6 16.2 17.2 18.8 18 20.8"/>
+  </svg>`,
+  frog: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <circle cx="8.5" cy="7.5" r="1.8"/>
+    <circle cx="15.5" cy="7.5" r="1.8"/>
+    <path d="M6.8 8.6C5.6 10 5.5 12 6.5 13.8c1.1 2 3.2 3.2 5.5 3.2s4.4-1.2 5.5-3.2c1-1.8.9-3.8-.3-5.2"/>
+    <path d="M10.3 7.5h3.4"/>
+    <path d="M6.5 13.5 4 15.5l1.5 3h3M17.5 13.5 20 15.5l-1.5 3h-3"/>
+    <path d="M9.5 17v2.2M14.5 17v2.2"/>
+  </svg>`,
   pause: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
     <path d="M5.5 3.5v9M10.5 3.5v9"/>
   </svg>`,
@@ -110,14 +139,52 @@ const ICONS = {
   </svg>`,
 } as const;
 
-const TOOLS: ReadonlyArray<{ id: ToolId; label: string; hint: string }> = [
-  { id: 'inspect', label: 'Inspect', hint: 'Click any voxel to inspect material, moisture, and nutrients' },
-  { id: 'water', label: 'Water', hint: 'Click to mist or add water droplets' },
-  { id: 'soil', label: 'Soil', hint: 'Click to deposit nutrient-rich soil' },
-  { id: 'seed', label: 'Seed', hint: 'Click on soil to plant botanical sprouts' },
-  { id: 'spore', label: 'Spore', hint: 'Click on damp substrate to inoculate mycelium' },
-  { id: 'isopod', label: 'Isopod', hint: 'Click to introduce a detritivore isopod' },
-  { id: 'earthworm', label: 'Worm', hint: 'Click to introduce a burrowing earthworm' },
+interface ToolDef {
+  id: ToolId;
+  label: string;
+  ariaLabel: string;
+  hint: string;
+}
+
+const FIELD_TOOLS: ReadonlyArray<ToolDef> = [
+  { id: 'inspect', label: 'Inspect', ariaLabel: 'Inspect voxel or creature', hint: 'Hover or click any voxel or creature to inspect' },
+  { id: 'water', label: 'Water', ariaLabel: 'Add water', hint: 'Click to mist or add water droplets' },
+  { id: 'soil', label: 'Soil', ariaLabel: 'Add soil', hint: 'Click to deposit nutrient-rich soil' },
+  { id: 'seed', label: 'Seed', ariaLabel: 'Plant seed', hint: 'Click on soil to plant botanical sprouts' },
+  { id: 'spore', label: 'Spore', ariaLabel: 'Inoculate spore', hint: 'Click on damp substrate to inoculate mycelium' },
+];
+
+const FAUNA_TOOLS: ReadonlyArray<ToolDef> = [
+  { id: 'isopod', label: 'Isopod', ariaLabel: 'Spawn isopod', hint: 'Click to introduce a detritivore isopod' },
+  { id: 'earthworm', label: 'Earthworm', ariaLabel: 'Spawn earthworm', hint: 'Click to introduce a burrowing earthworm' },
+  { id: 'aphid', label: 'Aphid', ariaLabel: 'Spawn aphid', hint: 'Click to introduce a foliage-grazing aphid' },
+  { id: 'snail', label: 'Snail', ariaLabel: 'Spawn snail', hint: 'Click to introduce a grazing snail' },
+  { id: 'spider', label: 'Spider', ariaLabel: 'Spawn spider', hint: 'Click to introduce a predatory spider' },
+  { id: 'frog', label: 'Frog', ariaLabel: 'Spawn frog', hint: 'Click to introduce a predatory frog' },
+];
+
+const ALL_TOOLS: ReadonlyArray<ToolDef> = [...FIELD_TOOLS, ...FAUNA_TOOLS];
+
+const SPECIES_META: Record<
+  Species,
+  { label: string; plural: string; role: string; group: TrophicGroup; color: string }
+> = {
+  isopod: { label: 'Isopod', plural: 'Isopods', role: 'Detritivore', group: 'detritivores', color: '#6b736c' },
+  earthworm: { label: 'Earthworm', plural: 'Earthworms', role: 'Detritivore', group: 'detritivores', color: '#9e695c' },
+  aphid: { label: 'Aphid', plural: 'Aphids', role: 'Herbivore', group: 'herbivores', color: '#5f9446' },
+  snail: { label: 'Snail', plural: 'Snails', role: 'Herbivore', group: 'herbivores', color: '#9c7d54' },
+  spider: { label: 'Spider', plural: 'Spiders', role: 'Predator', group: 'predators', color: '#5b4a42' },
+  frog: { label: 'Frog', plural: 'Frogs', role: 'Predator', group: 'predators', color: '#39784a' },
+};
+
+const TROPHIC_GROUPS: ReadonlyArray<{
+  key: TrophicGroup;
+  label: string;
+  species: readonly Species[];
+}> = [
+  { key: 'detritivores', label: 'Detritivores', species: ['isopod', 'earthworm'] },
+  { key: 'herbivores', label: 'Herbivores', species: ['aphid', 'snail'] },
+  { key: 'predators', label: 'Predators', species: ['spider', 'frog'] },
 ];
 
 const FLORA_ROWS: ReadonlyArray<{
@@ -125,23 +192,29 @@ const FLORA_ROWS: ReadonlyArray<{
   label: string;
   mats: readonly Mat[];
   swatchMat: Mat;
-  fallbackColor: string;
 }> = [
-  { key: 'foliage', label: 'Foliage', mats: [Mat.Leaf, Mat.Stem], swatchMat: Mat.Leaf, fallbackColor: '#4c7c4a' },
-  { key: 'moss', label: 'Moss', mats: [Mat.Moss], swatchMat: Mat.Moss, fallbackColor: '#5c8a47' },
-  { key: 'mycelium', label: 'Mycelium', mats: [Mat.Mycelium], swatchMat: Mat.Mycelium, fallbackColor: '#cfc6b4' },
-  { key: 'mushroom', label: 'Mushrooms', mats: [Mat.Mushroom], swatchMat: Mat.Mushroom, fallbackColor: '#b57b52' },
-  { key: 'roots', label: 'Roots', mats: [Mat.Root], swatchMat: Mat.Root, fallbackColor: '#8b6f4e' },
-  { key: 'organic', label: 'Detritus', mats: [Mat.OrganicMatter], swatchMat: Mat.OrganicMatter, fallbackColor: '#6d5843' },
+  { key: 'foliage', label: 'Foliage', mats: [Mat.Leaf, Mat.Stem], swatchMat: Mat.Leaf },
+  { key: 'moss', label: 'Moss', mats: [Mat.Moss], swatchMat: Mat.Moss },
+  { key: 'mycelium', label: 'Mycelium', mats: [Mat.Mycelium], swatchMat: Mat.Mycelium },
+  { key: 'mushroom', label: 'Mushrooms', mats: [Mat.Mushroom], swatchMat: Mat.Mushroom },
+  { key: 'roots', label: 'Roots', mats: [Mat.Root], swatchMat: Mat.Root },
+  { key: 'organic', label: 'Detritus', mats: [Mat.OrganicMatter], swatchMat: Mat.OrganicMatter },
 ];
+
+const STATE_LABELS: Record<State, string> = {
+  idle: 'Idle',
+  foraging: 'Foraging',
+  hunting: 'Hunting',
+  fleeing: 'Fleeing',
+  resting: 'Resting',
+};
 
 function clamp01(value: number): number {
   if (!Number.isFinite(value)) return 0;
   return value < 0 ? 0 : value > 1 ? 1 : value;
 }
 
-function hexColor(color: number | undefined, fallback = '#7f8f82'): string {
-  if (typeof color !== 'number' || Number.isNaN(color)) return fallback;
+function hexColor(color: number): string {
   return `#${(color & 0xffffff).toString(16).padStart(6, '0')}`;
 }
 
@@ -157,6 +230,31 @@ function formatLightPhase(light: number): string {
   if (light >= 0.65) return 'Daylight';
   if (light >= 0.25) return 'Twilight';
   return 'Night';
+}
+
+function formatAgentState(
+  agent: Agent,
+  world: World,
+): { label: string; tone: 'active' | 'satiated' | 'low' | 'dead' } {
+  if (!agent.alive) {
+    return { label: 'Deceased', tone: 'dead' };
+  }
+  if (agent.digestion > 0) {
+    return { label: 'Satiated (digesting)', tone: 'satiated' };
+  }
+  let label: string;
+  if (agent.state === 'resting' && agent.kind === 'isopod') {
+    label = 'Curled up';
+  } else if (agent.state === 'resting' && agent.kind === 'snail') {
+    label = 'In shell (dormant)';
+  } else if (agent.kind === 'earthworm' && world.get(agent.x, agent.y, agent.z) === Mat.Air) {
+    // A worm above the soil line surfaced from a flooded burrow and is exposed.
+    label = 'Surfaced (exposed)';
+  } else {
+    label = STATE_LABELS[agent.state];
+  }
+  const lowEnergy = agent.energy / agent.maxEnergy < 0.25;
+  return { label, tone: lowEnergy ? 'low' : 'active' };
 }
 
 function createEl<K extends keyof HTMLElementTagNameMap>(
@@ -195,10 +293,18 @@ export class Panel {
 
   private readonly sparkNodes: Record<MetricKey, SparkNodes>;
   private readonly popRows = new Map<string, PopRowNodes>();
-  private readonly isopodCountEl: HTMLElement;
-  private readonly wormCountEl: HTMLElement;
+  private readonly trophicCountEls = new Map<TrophicGroup, HTMLElement>();
+  private readonly speciesCountEls = new Map<Species, HTMLElement>();
+  private readonly birthsCountEl: HTMLElement;
+  private readonly predationsCountEl: HTMLElement;
+  private readonly feedEl: HTMLElement;
+  private feedWorld: World | null = null;
+  private feedAgents = new Set<Agent>();
+  private feedPredations = 0;
+  private feedShownAt = 0;
   private readonly totalBiomassEl: HTMLElement;
 
+  private readonly inspectorTitleEl: HTMLElement;
   private readonly inspectorBodyEl: HTMLElement;
 
   private readonly history: Record<MetricKey, number[]> = {
@@ -258,6 +364,7 @@ export class Panel {
       option.value = key;
       select.append(option);
     }
+    select.value = this.activePreset;
     select.addEventListener('change', () => this.selectPreset(select.value as PresetKey));
     presetSelector.append(select);
     stageBar.append(specimenHeading, presetSelector);
@@ -314,20 +421,30 @@ export class Panel {
       speedGroup.append(btn);
     });
 
-    const toolGrid = createEl('div', 'viv-tool-grid');
-    toolGrid.setAttribute('role', 'group');
-    toolGrid.setAttribute('aria-label', 'Field tools');
-    TOOLS.forEach(({ id, label, hint }) => {
+    const buildToolButton = ({ id, label, ariaLabel, hint }: ToolDef): HTMLButtonElement => {
       const btn = createEl('button', 'viv-tool-btn');
       btn.type = 'button';
       btn.title = hint;
+      btn.setAttribute('aria-label', ariaLabel);
       btn.setAttribute('aria-pressed', String(id === this.activeTool));
       btn.innerHTML = `${ICONS[id]}<span class="viv-tool-label">${label}</span>`;
       btn.addEventListener('click', () => this.selectTool(id));
       this.toolButtons.set(id, btn);
-      toolGrid.append(btn);
-    });
-    toolsSection.append(toolsHead, speedGroup, toolGrid);
+      return btn;
+    };
+
+    const fieldGrid = createEl('div', 'viv-tool-grid viv-tool-grid-field');
+    fieldGrid.setAttribute('role', 'group');
+    fieldGrid.setAttribute('aria-label', 'Field tools');
+    FIELD_TOOLS.forEach((def) => fieldGrid.append(buildToolButton(def)));
+
+    const faunaSubhead = createEl('div', 'viv-tool-subhead', 'Introduce Fauna');
+    const faunaGrid = createEl('div', 'viv-tool-grid viv-tool-grid-fauna');
+    faunaGrid.setAttribute('role', 'group');
+    faunaGrid.setAttribute('aria-label', 'Fauna spawn tools');
+    FAUNA_TOOLS.forEach((def) => faunaGrid.append(buildToolButton(def)));
+
+    toolsSection.append(toolsHead, speedGroup, fieldGrid, faunaSubhead, faunaGrid);
 
     // Section 2: Atmosphere
     const atmoSection = createEl('section', 'viv-section');
@@ -352,7 +469,7 @@ export class Panel {
 
     const popList = createEl('div', 'viv-pop-list');
     FLORA_ROWS.forEach((row) => {
-      const color = hexColor(materials[row.swatchMat]?.color, row.fallbackColor);
+      const color = hexColor(materials[row.swatchMat].color);
       const rowEl = createEl('div', 'viv-pop-row');
       const nameEl = createEl('span', 'viv-pop-name');
       const swatchEl = createEl('span', 'viv-swatch');
@@ -367,31 +484,60 @@ export class Panel {
       const countEl = createEl('span', 'viv-pop-count', '0');
       rowEl.append(nameEl, track, countEl);
       popList.append(rowEl);
-      this.popRows.set(row.key, { swatchEl, fillEl, countEl });
+      this.popRows.set(row.key, { fillEl, countEl });
     });
 
-    const faunaRow = createEl('div', 'viv-fauna-row');
-    const isoCard = createEl('div', 'viv-fauna-card');
-    const isoLabel = createEl('span', 'viv-fauna-label');
-    isoLabel.innerHTML = `${ICONS.isopod}<span>Isopods</span>`;
-    this.isopodCountEl = createEl('span', 'viv-fauna-count', '0');
-    isoCard.append(isoLabel, this.isopodCountEl);
+    const trophicList = createEl('div', 'viv-trophic-list');
+    TROPHIC_GROUPS.forEach((group) => {
+      const row = createEl('div', 'viv-trophic-row');
+      row.dataset.group = group.key;
 
-    const wormCard = createEl('div', 'viv-fauna-card');
-    const wormLabel = createEl('span', 'viv-fauna-label');
-    wormLabel.innerHTML = `${ICONS.earthworm}<span>Earthworms</span>`;
-    this.wormCountEl = createEl('span', 'viv-fauna-count', '0');
-    wormCard.append(wormLabel, this.wormCountEl);
+      const labelWrap = createEl('span', 'viv-trophic-name');
+      const dot = createEl('span', 'viv-trophic-dot');
+      labelWrap.append(dot, document.createTextNode(group.label));
 
-    faunaRow.append(isoCard, wormCard);
-    popSection.append(popHead, popList, faunaRow);
+      const speciesWrap = createEl('div', 'viv-trophic-species');
+      group.species.forEach((kind) => {
+        const meta = SPECIES_META[kind];
+        const chip = createEl('span', 'viv-species-chip');
+        chip.title = meta.plural;
+        chip.setAttribute('aria-label', meta.plural);
+        const iconWrap = createEl('span', 'viv-species-icon');
+        iconWrap.innerHTML = ICONS[kind];
+        const countEl = createEl('span', 'viv-species-count', '0');
+        chip.append(iconWrap, countEl);
+        speciesWrap.append(chip);
+        this.speciesCountEls.set(kind, countEl);
+      });
+
+      const totalEl = createEl('span', 'viv-trophic-total', '0');
+      this.trophicCountEls.set(group.key, totalEl);
+      row.append(labelWrap, speciesWrap, totalEl);
+      trophicList.append(row);
+    });
+
+    const ecoStats = createEl('div', 'viv-eco-stats');
+    const birthsCard = createEl('div', 'viv-eco-stat');
+    birthsCard.append(createEl('span', 'viv-eco-stat-label', 'Births'));
+    this.birthsCountEl = createEl('span', 'viv-eco-stat-value', '0');
+    birthsCard.append(this.birthsCountEl);
+
+    const predCard = createEl('div', 'viv-eco-stat');
+    predCard.append(createEl('span', 'viv-eco-stat-label', 'Predations'));
+    this.predationsCountEl = createEl('span', 'viv-eco-stat-value', '0');
+    predCard.append(this.predationsCountEl);
+
+    ecoStats.append(birthsCard, predCard);
+    this.feedEl = createEl('p', 'viv-eco-feed', 'Watching the food web…');
+    this.feedEl.setAttribute('aria-live', 'polite');
+    this.feedEl.title = 'Latest ecology event';
+    popSection.append(popHead, popList, trophicList, ecoStats, this.feedEl);
 
     // Section 4: Contextual Inspector
     const inspectSection = createEl('section', 'viv-section');
     const inspectHead = createEl('div', 'viv-section-head');
-    inspectHead.append(
-      createEl('h3', 'viv-section-title', 'Voxel Inspector'),
-    );
+    this.inspectorTitleEl = createEl('h3', 'viv-section-title', 'Voxel Inspector');
+    inspectHead.append(this.inspectorTitleEl);
     this.inspectorBodyEl = createEl('div');
     this.renderInspectorEmpty();
     inspectSection.append(inspectHead, this.inspectorBodyEl);
@@ -441,77 +587,133 @@ export class Panel {
     this.renderSparkline('light', 0, 1);
 
     // Populations from world.counts and world.agents
-    const counts = world.counts;
-    const values: Array<{ key: string; count: number; swatchMat: Mat; fallbackColor: string }> = [];
+    const floraCounts: Array<{ key: string; count: number }> = [];
     let maxCount = 0;
     let totalFlora = 0;
 
     for (const row of FLORA_ROWS) {
       let sum = 0;
-      if (counts) {
-        for (const matId of row.mats) {
-          sum += counts[matId] ?? 0;
-        }
+      for (const matId of row.mats) {
+        sum += world.counts[matId];
       }
       if (sum > maxCount) maxCount = sum;
       totalFlora += sum;
-      values.push({ key: row.key, count: sum, swatchMat: row.swatchMat, fallbackColor: row.fallbackColor });
+      floraCounts.push({ key: row.key, count: sum });
     }
 
     const barScale = Math.max(25, maxCount);
-    for (const item of values) {
+    for (const item of floraCounts) {
       const nodes = this.popRows.get(item.key);
       if (!nodes) continue;
-      const color = hexColor(materials[item.swatchMat]?.color, item.fallbackColor);
-      nodes.swatchEl.style.backgroundColor = color;
-      nodes.fillEl.style.backgroundColor = color;
       nodes.fillEl.style.width = `${Math.min(100, (item.count / barScale) * 100).toFixed(1)}%`;
       nodes.countEl.textContent = item.count.toLocaleString();
     }
     this.totalBiomassEl.textContent = `${totalFlora.toLocaleString()} voxels`;
 
-    let isopods = 0;
-    let worms = 0;
+    const speciesCounts: Record<Species, number> = {
+      isopod: 0,
+      earthworm: 0,
+      aphid: 0,
+      snail: 0,
+      spider: 0,
+      frog: 0,
+    };
+    const trophicCounts: Record<TrophicGroup, number> = {
+      detritivores: 0,
+      herbivores: 0,
+      predators: 0,
+    };
+
     for (const agent of world.agents) {
-      if (agent.kind === 'isopod') isopods++;
-      else if (agent.kind === 'earthworm') worms++;
+      if (!agent.alive) continue;
+      speciesCounts[agent.kind]++;
+      trophicCounts[SPECIES_META[agent.kind].group]++;
     }
-    this.isopodCountEl.textContent = String(isopods);
-    this.wormCountEl.textContent = String(worms);
+
+    for (const group of TROPHIC_GROUPS) {
+      const totalEl = this.trophicCountEls.get(group.key);
+      if (totalEl) totalEl.textContent = String(trophicCounts[group.key]);
+      for (const kind of group.species) {
+        const el = this.speciesCountEls.get(kind);
+        if (el) el.textContent = String(speciesCounts[kind]);
+      }
+    }
+
+    this.birthsCountEl.textContent = world.births.toLocaleString();
+    this.predationsCountEl.textContent = world.predations.toLocaleString();
+    if (shouldSample) this.updateFeed(world);
   }
 
-  public inspect(world: World, cell: { x: number; y: number; z: number } | null): void {
-    if (!cell || !world.inside(cell.x, cell.y, cell.z)) {
+  // Diff the live agent set between ticks (by identity) to narrate one
+  // notable event. Predations outrank births, which outrank natural deaths.
+  private updateFeed(world: World): void {
+    const fresh = world !== this.feedWorld;
+    let caught: Agent | undefined, born: Agent | undefined, died: Agent | undefined;
+    const current = new Set<Agent>();
+    for (const agent of world.agents) {
+      if (!agent.alive) continue;
+      current.add(agent);
+      if (!fresh && !this.feedAgents.has(agent) && agent.age === 0) born ??= agent;
+    }
+    if (!fresh) {
+      for (const agent of this.feedAgents) {
+        if (current.has(agent)) continue;
+        if (agent.energy > 0 && agent.age < agent.maxAge) caught ??= agent;
+        else died ??= agent;
+      }
+    }
+    const predated = world.predations > this.feedPredations;
+    this.feedWorld = world;
+    this.feedAgents = current;
+    this.feedPredations = world.predations;
+    if (fresh) {
+      this.feedEl.textContent = 'Watching the food web…';
+      return;
+    }
+
+    let text = '';
+    if (caught && predated) text = `${SPECIES_META[caught.kind].label} caught by a predator`;
+    else if (born) text = `${SPECIES_META[born.kind].label} hatched`;
+    else if (died) {
+      text = `${SPECIES_META[died.kind].label} ${died.energy <= 0 ? 'starved' : 'died of old age'} → organic matter`;
+    }
+    const now = performance.now();
+    // Hold each line briefly so fast-forward speeds stay readable.
+    if (!text || now - this.feedShownAt < 900) return;
+    this.feedShownAt = now;
+    this.feedEl.textContent = `t ${world.ticks.toLocaleString()} · ${text}`;
+  }
+
+  public inspect(world: World, cell: InspectCell | null): void {
+    if (!cell) {
       this.renderInspectorEmpty();
       return;
     }
 
-    const matId = world.get(cell.x, cell.y, cell.z);
-    const matDef = materials[matId];
-    const idx = world.index(cell.x, cell.y, cell.z);
-    const moisturePct = Math.round(((world.moisture[idx] ?? 0) / 255) * 100);
-    const nutrientPct = Math.round(((world.nutrients[idx] ?? 0) / 255) * 100);
-    const color = hexColor(matDef?.color, '#9aa89c');
-    const name = matDef?.name ?? `Material #${matId}`;
-
-    let nearbyAgent: string | null = null;
-    for (const agent of world.agents) {
-      const dx = agent.x - cell.x;
-      const dy = agent.y - cell.y;
-      const dz = agent.z - cell.z;
-      if (dx * dx + dy * dy + dz * dz <= 2.25) {
-        nearbyAgent = agent.kind === 'isopod' ? 'Isopod nearby' : 'Earthworm nearby';
-        break;
-      }
+    if (cell.agent) {
+      this.renderAgentInspector(cell.agent, world);
+      return;
     }
+
+    if (!world.inside(cell.x, cell.y, cell.z)) {
+      this.renderInspectorEmpty();
+      return;
+    }
+
+    this.inspectorTitleEl.textContent = 'Voxel Inspector';
+
+    const matDef = materials[world.get(cell.x, cell.y, cell.z)];
+    const idx = world.index(cell.x, cell.y, cell.z);
+    const moisturePct = Math.round((world.moisture[idx] / 255) * 100);
+    const nutrientPct = Math.round((world.nutrients[idx] / 255) * 100);
 
     const card = createEl('div', 'viv-inspector-card');
 
     const header = createEl('div', 'viv-inspector-header');
     const matWrap = createEl('span', 'viv-inspector-mat');
     const swatch = createEl('span', 'viv-inspector-swatch');
-    swatch.style.backgroundColor = color;
-    matWrap.append(swatch, document.createTextNode(name));
+    swatch.style.backgroundColor = hexColor(matDef.color);
+    matWrap.append(swatch, document.createTextNode(matDef.name));
     const coords = createEl('span', 'viv-inspector-coords', `(${cell.x}, ${cell.y}, ${cell.z})`);
     header.append(matWrap, coords);
 
@@ -521,19 +723,50 @@ export class Panel {
       this.buildMeter('Nutrients', nutrientPct, 'viv-meter-fill-nutrients'),
     );
 
-    card.append(header, bars);
+    const trait = matDef.solid ? 'Solid substrate' : 'Permeable / fluid';
+    card.append(header, bars, createEl('div', 'viv-inspector-note', trait));
 
-    const traits: string[] = [];
-    if (matDef) {
-      traits.push(matDef.solid ? 'Solid substrate' : 'Permeable / fluid');
-    }
-    if (nearbyAgent) {
-      traits.push(nearbyAgent);
-    }
-    if (traits.length > 0) {
-      card.append(createEl('div', 'viv-inspector-note', traits.join(' · ')));
-    }
+    this.inspectorBodyEl.replaceChildren(card);
+  }
 
+  private renderAgentInspector(agent: Agent, world: World): void {
+    this.inspectorTitleEl.textContent = 'Fauna Inspector';
+
+    const meta = SPECIES_META[agent.kind];
+    const stateInfo = formatAgentState(agent, world);
+    const energyPct = Math.round(clamp01(agent.energy / agent.maxEnergy) * 100);
+    const agePct = Math.round(clamp01(agent.age / agent.maxAge) * 100);
+
+    const card = createEl('div', 'viv-inspector-card viv-inspector-agent');
+
+    const header = createEl('div', 'viv-inspector-header');
+    const titleWrap = createEl('span', 'viv-inspector-mat');
+    const icon = createEl('span', 'viv-inspector-agent-icon');
+    icon.innerHTML = ICONS[agent.kind];
+    icon.style.color = meta.color;
+    titleWrap.append(icon, document.createTextNode(meta.label));
+    const coords = createEl('span', 'viv-inspector-coords', `(${agent.x}, ${agent.y}, ${agent.z})`);
+    header.append(titleWrap, coords);
+
+    const statusRow = createEl('div', 'viv-agent-status-row');
+    const roleBadge = createEl('span', 'viv-agent-role', meta.role);
+    roleBadge.dataset.group = meta.group;
+    const stateBadge = createEl('span', 'viv-agent-state', stateInfo.label);
+    stateBadge.dataset.tone = stateInfo.tone;
+    statusRow.append(roleBadge, stateBadge);
+
+    const energyFillClass =
+      energyPct < 25 ? 'viv-meter-fill-energy-low' : 'viv-meter-fill-energy';
+    const bars = createEl('div', 'viv-inspector-bars');
+    bars.append(this.buildMeter('Energy', energyPct, energyFillClass));
+
+    const note = createEl(
+      'div',
+      'viv-inspector-note',
+      `Age ${agent.age} / ${agent.maxAge} (${agePct}%)`,
+    );
+
+    card.append(header, statusRow, bars, note);
     this.inspectorBodyEl.replaceChildren(card);
   }
 
@@ -569,7 +802,7 @@ export class Panel {
     const actionHint =
       tool === 'inspect'
         ? 'Hover to inspect'
-        : `Click to apply ${TOOLS.find((t) => t.id === tool)?.label ?? tool}`;
+        : `Click to apply ${ALL_TOOLS.find((t) => t.id === tool)?.label ?? tool}`;
     this.orbitHintEl.textContent = `Drag to orbit · Scroll to zoom · ${actionHint}`;
     this.actions.tool(tool);
   }
@@ -647,10 +880,11 @@ export class Panel {
   }
 
   private renderInspectorEmpty(): void {
+    this.inspectorTitleEl.textContent = 'Voxel Inspector';
     const empty = createEl(
       'p',
       'viv-inspector-empty',
-      'Hover over a voxel to read its material, moisture, and nutrients.',
+      'Hover over a voxel or creature to inspect its properties.',
     );
     this.inspectorBodyEl.replaceChildren(empty);
   }
