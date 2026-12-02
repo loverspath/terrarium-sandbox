@@ -3,6 +3,7 @@ import type { World } from '../core/world';
 import { Mat, materials } from '../materials/registry';
 import './style.css';
 
+import { BGM_TRACKS, type BgmSnapshot, type BgmTrackId } from '../audio/bgm';
 import { presets, type PresetKey } from '../templates/presets';
 export type SpeedValue = 0 | 1 | 5;
 export type ToolId = 'inspect' | 'water' | 'soil' | 'seed' | 'spore' | Species;
@@ -20,6 +21,10 @@ export interface PanelActions {
   tool: (t: ToolId) => void;
   zoom: (factor: number) => void;
   reset: () => void;
+  bgmToggle: () => void;
+  bgmTrack: (track: BgmTrackId) => void;
+  bgmAutoSync: () => void;
+  bgmVolume: (volume: number) => void;
 }
 
 type MetricKey = 'humidity' | 'o2' | 'co2' | 'light';
@@ -136,6 +141,15 @@ const ICONS = {
   reset: `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
     <path d="M4.5 10a5.5 5.5 0 1 1 1.6 3.9"/>
     <path d="M4.5 6.2V10h3.8"/>
+  </svg>`,
+  audioOn: `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M3.5 8.2h2.8l3.7-3.2v10l-3.7-3.2H3.5V8.2Z"/>
+    <path d="M13 7.3a4 4 0 0 1 0 5.4"/>
+    <path d="M15.3 5.2a6.8 6.8 0 0 1 0 9.6"/>
+  </svg>`,
+  audioOff: `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M3.5 8.2h2.8l3.7-3.2v10l-3.7-3.2H3.5V8.2Z"/>
+    <path d="m13 7.5 4 5M17 7.5l-4 5"/>
   </svg>`,
 } as const;
 
@@ -285,6 +299,11 @@ export class Panel {
   private readonly speedButtons = new Map<SpeedValue, HTMLButtonElement>();
   private readonly toolButtons = new Map<ToolId, HTMLButtonElement>();
 
+  private readonly bgmToggleBtn: HTMLButtonElement;
+  private readonly bgmAutoBtn: HTMLButtonElement;
+  private readonly bgmTrackButtons = new Map<BgmTrackId, HTMLButtonElement>();
+  private readonly bgmVolInput: HTMLInputElement;
+
   private readonly liveIndicatorEl: HTMLElement;
   private readonly liveLabelEl: HTMLElement;
   private readonly liveTicksEl: HTMLElement;
@@ -333,13 +352,61 @@ export class Panel {
     brand.append(brandMark, brandText);
 
     const headerStatus = createEl('div', 'viv-header-status');
+
+    const bgmBar = createEl('div', 'viv-bgm-bar');
+    bgmBar.setAttribute('role', 'region');
+    bgmBar.setAttribute('aria-label', 'Ambient sound controls');
+
+    this.bgmToggleBtn = createEl('button', 'viv-bgm-toggle');
+    this.bgmToggleBtn.type = 'button';
+    this.bgmToggleBtn.dataset.bgmToggle = '1';
+    this.bgmToggleBtn.dataset.state = 'ready';
+    this.bgmToggleBtn.setAttribute('aria-label', 'Toggle ambient music');
+    this.bgmToggleBtn.setAttribute('aria-pressed', 'false');
+    this.bgmToggleBtn.innerHTML = ICONS.audioOff;
+    this.bgmToggleBtn.addEventListener('click', () => this.actions.bgmToggle());
+
+    this.bgmAutoBtn = createEl('button', 'viv-bgm-pill viv-bgm-auto', 'Auto');
+    this.bgmAutoBtn.type = 'button';
+    this.bgmAutoBtn.title = 'Auto-match ambient BGM to habitat preset';
+    this.bgmAutoBtn.setAttribute('aria-pressed', 'true');
+    this.bgmAutoBtn.addEventListener('click', () => this.actions.bgmAutoSync());
+
+    const bgmTracks = createEl('div', 'viv-bgm-tracks');
+    bgmTracks.setAttribute('role', 'group');
+    bgmTracks.setAttribute('aria-label', 'Ambient BGM track');
+    for (const meta of BGM_TRACKS) {
+      const btn = createEl('button', 'viv-bgm-pill', meta.label);
+      btn.type = 'button';
+      btn.title = meta.title;
+      btn.setAttribute('aria-pressed', String(meta.id === this.activePreset));
+      btn.addEventListener('click', () => this.actions.bgmTrack(meta.id));
+      this.bgmTrackButtons.set(meta.id, btn);
+      bgmTracks.append(btn);
+    }
+
+    const bgmVolWrap = createEl('label', 'viv-bgm-vol');
+    bgmVolWrap.title = 'Ambient music volume';
+    this.bgmVolInput = createEl('input', 'viv-bgm-slider');
+    this.bgmVolInput.type = 'range';
+    this.bgmVolInput.min = '0';
+    this.bgmVolInput.max = '100';
+    this.bgmVolInput.value = '35';
+    this.bgmVolInput.setAttribute('aria-label', 'Ambient music volume');
+    this.bgmVolInput.addEventListener('input', () => {
+      this.actions.bgmVolume(Number(this.bgmVolInput.value) / 100);
+    });
+    bgmVolWrap.append(this.bgmVolInput);
+
+    bgmBar.append(this.bgmToggleBtn, this.bgmAutoBtn, bgmTracks, bgmVolWrap);
+
     this.liveIndicatorEl = createEl('div', 'viv-live-indicator');
     this.liveIndicatorEl.dataset.state = 'running';
     const liveDot = createEl('span', 'viv-live-dot');
     this.liveLabelEl = createEl('span', 'viv-live-label', 'Live · 1×');
     this.liveTicksEl = createEl('span', 'viv-live-ticks', 't = 0');
     this.liveIndicatorEl.append(liveDot, this.liveLabelEl, this.liveTicksEl);
-    headerStatus.append(this.liveIndicatorEl);
+    headerStatus.append(bgmBar, this.liveIndicatorEl);
     header.append(brand, headerStatus);
 
     // Main Workspace
@@ -546,6 +613,30 @@ export class Panel {
     main.append(stage, sidebar);
     app.append(header, main);
     root.append(app);
+  }
+
+  public updateBgm(snap: BgmSnapshot): void {
+    const activeMeta = BGM_TRACKS.find((t) => t.id === snap.track);
+    this.bgmToggleBtn.innerHTML = snap.playing ? ICONS.audioOn : ICONS.audioOff;
+    this.bgmToggleBtn.setAttribute('aria-pressed', String(snap.playing));
+    this.bgmToggleBtn.dataset.state = snap.playing
+      ? 'playing'
+      : snap.awaitingGesture
+        ? 'ready'
+        : 'muted';
+    this.bgmToggleBtn.title = snap.playing
+      ? `Playing: ${activeMeta?.title ?? snap.track} (click to mute)`
+      : snap.awaitingGesture
+        ? `Click or interact to play ${activeMeta?.title ?? snap.track}`
+        : `Ambient BGM muted (click to play ${activeMeta?.title ?? snap.track})`;
+    this.bgmAutoBtn.setAttribute('aria-pressed', String(snap.autoSync));
+    this.bgmTrackButtons.forEach((btn, id) => {
+      btn.setAttribute('aria-pressed', String(id === snap.track));
+    });
+    const pct = String(Math.round(snap.volume * 100));
+    if (document.activeElement !== this.bgmVolInput && this.bgmVolInput.value !== pct) {
+      this.bgmVolInput.value = pct;
+    }
   }
 
   public update(world: World): void {

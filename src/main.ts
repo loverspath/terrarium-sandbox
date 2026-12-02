@@ -1,4 +1,5 @@
 import { isSpecies, spawnAgent } from './agents/fauna'
+import { AmbientBgm } from './audio/bgm'
 import { Clock } from './core/loop'
 import { Simulation } from './core/simulation'
 import { Mat } from './materials/registry'
@@ -11,18 +12,27 @@ let world = buildPreset('forest')
 const simulation = new Simulation(12)
 let tool: ToolId = 'inspect'
 let refresh = 0
+let bgm!: AmbientBgm
 const panel = new Panel(root, {
   preset(key) {
     world = buildPreset(key)
     scene.setWorld(world)
     panel.inspect(world, null)
     panel.update(world)
+    bgm.syncPreset(key)
   },
   tool(value) { tool = value },
   speed(value) { clock.setSpeed(value) },
   zoom(value) { scene.zoom(value) },
-  reset() { scene.resetView() }
+  reset() { scene.resetView() },
+  bgmToggle() { bgm.toggle() },
+  bgmTrack(track) { bgm.selectTrack(track) },
+  bgmAutoSync() { bgm.toggleAutoSync() },
+  bgmVolume(volume) { bgm.setVolume(volume) }
 })
+bgm = new AmbientBgm(snap => panel.updateBgm(snap))
+panel.updateBgm(bgm.snapshot())
+bgm.start()
 const scene = new Diorama(panel.viewport, world)
 type Hit = NonNullable<ReturnType<Diorama['pick']>>
 
